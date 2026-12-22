@@ -43,7 +43,9 @@ const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}
     <LocalDbContext value={db}>
       <RunningSyncContext value={sync}>
         <MemoryRouter initialEntries={[address]}>
-          <Shell features={features} />
+          <CrashScreen>
+            <Shell features={features} />
+          </CrashScreen>
         </MemoryRouter>
       </RunningSyncContext>
     </LocalDbContext>,
@@ -99,6 +101,15 @@ test("放弃改动没写成、连接没存下，都说出来", async () => {
   expect(screen.getAllByRole("alert").map(({ textContent }) => textContent)).toContainEqual(
     expect.stringContaining("没存下"),
   );
+});
+
+test("浏览器不让存东西时，说清楚，不是一直空着的列表", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(indexedDB, "open").mockImplementation(() => {
+    throw new DOMException("不让用", "SecurityError");
+  });
+  open(featureClients);
+  expect((await screen.findByRole("alert")).textContent).toContain("本机的数据库读不了");
 });
 
 test("页面画不出来时，说清楚并给个重新打开，不留一片白", () => {
