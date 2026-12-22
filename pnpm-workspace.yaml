@@ -1,5 +1,6 @@
 packages:
   - "apps/mobile"
+  - "apps/desktop"
 # 网页打包进去的和原生工程里装的必须是同一版
 catalog:
   "@capacitor/app": ^7.1.2

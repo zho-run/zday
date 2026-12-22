@@ -9,6 +9,7 @@ export default defineConfig({
       "scripts/**/*.test.mjs",
     ],
     environment: "node",
+    setupFiles: ["foundation/testing/wait-longer.ts"],
     // 用例里没有真的等；机器同时在编译别的东西时，真库的几条会慢到超过默认的 5 秒
     testTimeout: 30_000,
     restoreMocks: true,

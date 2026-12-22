@@ -3,7 +3,9 @@ import type { FeatureDefine } from "#core/feature-define.ts";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
 import { BlockBoundary } from "./BlockBoundary.tsx";
 import { type HiddenParts, isHidden } from "./hidden-parts.ts";
+import { AppCard } from "./settings/AppCard.tsx";
 import { ConnectionCard } from "./settings/ConnectionCard.tsx";
+import { DesktopCard } from "./settings/DesktopCard.tsx";
 import { ExportCard } from "./settings/ExportCard.tsx";
 import { FeaturesCard } from "./settings/FeaturesCard.tsx";
 import { ServerCard } from "./settings/ServerCard.tsx";
@@ -35,6 +37,8 @@ export function SettingsPage({ features, defines, hidden, today }: Props) {
       <TimeZoneCard />
       <ExportCard today={today} />
       <ServerCard />
+      <DesktopCard />
+      <AppCard />
     </div>
   );
 }

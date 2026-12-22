@@ -105,6 +105,11 @@ body {
   line-height: 1.7;
 }
 
+.app-download {
+  min-height: var(--space-8);
+  text-decoration: none;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;
@@ -260,4 +265,12 @@ body {
   position: fixed;
   top: 0;
   opacity: 0;
+}
+
+/* 手指点的屏幕上，按钮和输入框至少 44 高，小了容易点到旁边那个 */
+@media (pointer: coarse) {
+  .ds-btn,
+  .ds-input {
+    min-height: 44px;
+  }
 }
