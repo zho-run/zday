@@ -6,7 +6,13 @@ export type EditTime = string;
 export const editTimeSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, "时刻必须是 UTC，精确到毫秒")
-  .refine((time) => !Number.isNaN(Date.parse(time)), "没有这个时刻");
+  .refine(isRealMoment, "没有这个时刻");
+
+/** 2 月 30 日这种会被 Date 往后顺延，读出来跟写的不一样，就是没有这个时刻。 */
+function isRealMoment(time: string): boolean {
+  const at = Date.parse(time);
+  return !Number.isNaN(at) && new Date(at).toISOString() === time;
+}
 
 export const EARLIEST: EditTime = "0000-01-01T00:00:00.000Z";
 
