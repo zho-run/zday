@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   describeRhythm,
   dueOn,
+  isStale,
   missedYesterday,
   type Routine,
   type RoutineCheck,
@@ -151,4 +152,25 @@ test("用了几次只数整条做完的，按点的时刻：步骤和跳过算�
     { start: "2026-12-01T00:00:00.000Z", end: "2027-01-01T00:00:00.000Z" },
   );
   expect(count).toBe(2);
+});
+
+test("月报建议停用：8 周没做过才说；刚加的、还没给够两次机会的、停用了的都不说", () => {
+  const daily = routine({ rhythm: { kind: "days", every: 1 }, anchorDate: "2026-06-01" });
+  // 8 周前是 2026-11-06
+  expect(isStale(daily, [check("2026-11-05")], "2027-01-01")).toBe(true);
+  expect(isStale(daily, [check("2026-11-06")], "2027-01-01")).toBe(false);
+  expect(isStale(daily, [check("2026-12-20", { state: "skipped" })], "2027-01-01")).toBe(true);
+  expect(isStale({ ...daily, anchorDate: "2026-11-07" }, [], "2027-01-01")).toBe(false);
+  expect(isStale({ ...daily, stoppedAt: "2026-12-01T00:00:00.000Z" }, [], "2027-01-01")).toBe(false);
+
+  // 每三个月一次：8 周没做过很正常，连着错过两次才说
+  const quarterly = routine({
+    rhythm: { kind: "months", every: 3, monthDay: 10 },
+    anchorDate: "2026-01-10",
+  });
+  expect(isStale(quarterly, [check("2026-07-10")], "2027-01-09")).toBe(false);
+  expect(isStale(quarterly, [check("2026-07-10")], "2027-01-11")).toBe(true);
+  const afterDone = routine({ rhythm: { kind: "afterDone", days: 90 }, anchorDate: "2026-01-01" });
+  expect(isStale(afterDone, [check("2026-07-10")], "2027-01-01")).toBe(false);
+  expect(isStale(afterDone, [check("2026-07-04")], "2027-01-01")).toBe(true);
 });

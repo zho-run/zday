@@ -2,7 +2,7 @@ import { z } from "zod";
 import { addDays, type Day, dayOf, daySchema, daysBetween, weekdayOf } from "#core/day.ts";
 import { type EditTime, editTimeSchema } from "#core/edit-time.ts";
 import type { DayContext, DaySection, FeatureDefine } from "#core/feature-define.ts";
-import { type SyncRow, type SyncTable, syncRowShape } from "#core/sync-table.ts";
+import { type RowReader, type SyncRow, type SyncTable, syncRowShape } from "#core/sync-table.ts";
 
 export const MAX_STEPS = 20;
 export const MAX_TITLE_LENGTH = 200;
@@ -253,6 +253,35 @@ export const isEveryDay = ({ rhythm }: Routine): boolean =>
   (rhythm.kind === "days" && rhythm.every === 1) ||
   (rhythm.kind === "weeks" && rhythm.every === 1 && new Set(rhythm.weekdays).size === 7);
 
+const STALE_DAYS = 56;
+
+/**
+ * 很久没做过、可以考虑停用的。一般看 8 周；一两个月才轮到一次的，8 周里可能只有一次机会，
+ * 所以至少错过连着的两次才算。
+ */
+export function isStale(routine: Routine, checks: readonly RoutineCheck[], today: Day): boolean {
+  if (routine.stoppedAt !== null) return false;
+  const secondLast =
+    routine.rhythm.kind === "afterDone"
+      ? addDays(today, -2 * routine.rhythm.days)
+      : slotsBetween(routine, routine.anchorDate, addDays(today, -1)).at(-2);
+  if (secondLast === undefined) return false;
+  const since = [secondLast, addDays(today, -STALE_DAYS)].sort()[0] as Day;
+  if (routine.anchorDate > since) return false;
+  return !checks.some(
+    ({ routineId, state, doneOn }) => routineId === routine.id && state === "done" && doneOn >= since,
+  );
+}
+
+async function adviseStopping(reader: RowReader, today: Day): Promise<string[]> {
+  const routines = await reader.list(routineTable);
+  const checks = await reader.list(routineCheckTable);
+  const names = sortRoutines(routines)
+    .filter((routine) => isStale(routine, checks, today))
+    .map(({ title }) => title);
+  return names.length === 0 ? [] : [`很久没做过的例行，可以考虑停用：${names.join("、")}`];
+}
+
 /* —— 说给人听 —— */
 
 export const weekdayName = (weekday: number): string => `周${"一二三四五六日"[weekday - 1]}`;
@@ -363,6 +392,7 @@ export const routineDefine: FeatureDefine = {
         ({ stepId, state, checkedAt }) =>
           stepId === null && state === "done" && checkedAt >= start && checkedAt < end,
       ).length,
+    adviseInReport: adviseStopping,
   },
   describeDay: describeRoutineDay,
 };

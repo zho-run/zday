@@ -215,6 +215,15 @@ test("月报正文：本月和上月按当地月份数，快到线才提醒，�
   expect((await run())?.text).toBe(first?.text);
 });
 
+test("功能自己要提醒的话写进月报", async () => {
+  start("2026-10-01");
+  setUp({
+    ...fromData("chores", "例行", [], "never"),
+    adviseInReport: async (_reader, today) => [`${today} 该看看了`],
+  });
+  expect((await run())?.text).toContain("\n\n2027-01-01 该看看了\n\n这次藏起来的：");
+});
+
 test("藏满 30 天、期间一次没用过的才建议删，只写进月报", async () => {
   start("2026-10-01");
   setUp(acted("unused", "没人要的"), acted("used", "还在用的"), acted("fresh", "刚藏的"));

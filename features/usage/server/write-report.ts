@@ -22,11 +22,15 @@ export async function writeReport(
   const lines = await Promise.all(
     counted.map((countable) => describeCount(context, countable, month, today)),
   );
+  const advice = await Promise.all(
+    context.countables.map(async (countable) => (await countable.adviseInReport?.(context, today)) ?? []),
+  ).then((each) => each.flat());
   return [
     `zday ${year} 年 ${Number(monthNumber)} 月使用月报`,
     "",
     ...(head.length > 0 ? [...head, ""] : []),
     ...lines,
+    ...(advice.length > 0 ? ["", ...advice] : []),
     "",
     ...(await describeHidden(context, counted, today)),
     `藏满一个月、建议删掉的：${(await listDroppable(context, counted, today)).join("、") || "无"}`,
