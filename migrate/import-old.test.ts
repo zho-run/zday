@@ -283,6 +283,16 @@ test("隔周、隔月的规则搬过来，轮到的还是旧版那几天，不�
   expect(slotsBetween(routineOf("month-end"), "2026-11-01", "2026-11-30")).toEqual(["2026-11-30"]);
 });
 
+test("每月 31 号的规则：新版小月也会轮到，跟旧版不一样，报告里点名；月末规则没变，不点", () => {
+  const { report } = run({
+    tasks: [
+      oldRule("day-31", "2026-12-01", { freq: "monthly", byMonthday: [31] }),
+      oldRule("month-end", "2026-12-01", { freq: "monthly", byMonthday: [-1] }),
+    ],
+  });
+  expect(report).toMatch(/直接跳过，新版改在月底那天（1）：day-31$/m);
+});
+
 test("新版表达不了的节奏导为停用；做完再算的每天规则按做完再算", () => {
   run({
     tasks: [

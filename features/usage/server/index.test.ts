@@ -224,13 +224,21 @@ test("功能自己要提醒的话写进月报", async () => {
   expect((await run())?.text).toContain("\n\n2027-01-01 该看看了\n\n这次藏起来的：");
 });
 
-test("藏满 30 天、期间一次没用过的才建议删，只写进月报", async () => {
+test("2 月 1 日藏的，3 月 1 日就算藏满一个月，不拖到 4 月", async () => {
+  start("2026-10-01");
+  now = at("2027-03-01");
+  setUp(acted("unused", "没人要的"));
+  context.writeSetting(hiddenPartsSetting, { unused: { hiddenOn: "2027-02-01", by: "report" } });
+  expect((await run())?.text).toMatch(/建议删掉的：没人要的$/);
+});
+
+test("藏满一个月、期间一次没用过的才建议删，只写进月报", async () => {
   start("2026-10-01");
   setUp(acted("unused", "没人要的"), acted("used", "还在用的"), acted("fresh", "刚藏的"));
   context.writeSetting(hiddenPartsSetting, {
     unused: { hiddenOn: "2026-12-02", by: "report" },
     used: { hiddenOn: "2026-12-02", by: "me" },
-    fresh: { hiddenOn: "2026-12-03", by: "me" },
+    fresh: { hiddenOn: "2026-12-05", by: "me" },
   });
   use("used", "2026-12-20");
   const delivered = await run();

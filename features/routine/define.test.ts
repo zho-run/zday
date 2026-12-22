@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   describeRhythm,
   dueOn,
+  entriesOfDay,
   isStale,
   missedYesterday,
   type Routine,
@@ -173,4 +174,34 @@ test("月报建议停用：8 周没做过才说；刚加的、还没给够两次
   const afterDone = routine({ rhythm: { kind: "afterDone", days: 90 }, anchorDate: "2026-01-01" });
   expect(isStale(afterDone, [check("2026-07-10")], "2027-01-01")).toBe(false);
   expect(isStale(afterDone, [check("2026-07-04")], "2027-01-01")).toBe(true);
+});
+
+test("两步跨两天才勾完：第一天写 1/2 步，不写成「没做完，2/2 步」", () => {
+  const item = routine({
+    rhythm: { kind: "weeks", every: 1, weekdays: [1] },
+    anchorDate: "2026-12-14",
+    steps: [
+      { id: "a", title: "第一步" },
+      { id: "b", title: "第二步" },
+    ],
+  });
+  const checks = [
+    check("2026-12-14", { stepId: "a" }),
+    check("2026-12-14", { stepId: "b", doneOn: "2026-12-15" }),
+  ];
+  const on = (day: string) => {
+    const [entry] = entriesOfDay([item], checks, { day, today: "2026-12-20", timeZone: "Asia/Shanghai" });
+    return [entry?.state, entry?.steps.filter(({ done }) => done).length];
+  };
+  expect(on("2026-12-14")).toEqual(["partial", 1]);
+  expect(on("2026-12-15")).toEqual(["done", 2]);
+});
+
+test("旧版导来的「做完再算」已经提前做过这一次：排到再下一次，不会一直挂着", () => {
+  const item = routine({ rhythm: { kind: "afterDone", days: 5 }, anchorDate: "2026-12-01" });
+  const checks = [
+    check("2026-12-03", { doneOn: "2026-12-08" }),
+    check("2026-12-13", { doneOn: "2026-12-08" }),
+  ];
+  expectNext(item, checks, "2026-12-17", "2026-12-18");
 });

@@ -4,8 +4,8 @@ import { hiddenPartsSetting } from "#core/settings.ts";
 import type { FeatureServerContext } from "#foundation/server/feature-server.ts";
 import { countUsesIn, isCountable } from "./count-uses.ts";
 
-/** 藏满这么多天还没人用，建议删掉。 */
-const DROP_AFTER_DAYS = 30;
+/** 藏满这么多天还没人用，建议删掉。取 28：月报每月 1 日判，2 月藏的到 3 月 1 日只隔 28 天。 */
+const DROP_AFTER_DAYS = 28;
 /** 从不自动藏的东西，看这几天是不是平均每天不到 1 次。 */
 const SPARSE_DAYS = 28;
 

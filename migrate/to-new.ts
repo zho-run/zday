@@ -216,7 +216,15 @@ export function toRhythm(json: string | null, startDay: Day): NewRhythm | null {
     const monthDays = [...new Set(old.byMonthday.map((day) => (day === -1 ? 31 : day)))];
     if (monthDays.length > 1) stopReasons.push("一个月里选了几个日子，新版只能选一个（先填了第一个）");
     const rhythm = { kind: "months", every, monthDay: monthDays[0] as number } as const;
-    return { rhythm, anchorDate: alignAnchor(rhythm, startDay), stopReasons, difference };
+    // -1 本来就是月末，不算改了
+    const isSkippingShortMonths = old.byMonthday.some((day) => day >= 29);
+    const shortMonths = isSkippingShortMonths ? "旧版在没有这一号的月份直接跳过，新版改在月底那天" : null;
+    return {
+      rhythm,
+      anchorDate: alignAnchor(rhythm, startDay),
+      stopReasons,
+      difference: [difference, shortMonths].filter((each) => each !== null).join("；") || null,
+    };
   }
   return null;
 }

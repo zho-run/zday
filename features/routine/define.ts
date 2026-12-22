@@ -206,8 +206,13 @@ export const isExpectedOn = (routine: Routine, day: Day, timeZone: string): bool
 
 /** 「做完再算」的下一次：上次做完或跳过之后过 N 天，从没做过就是 anchorDate。 */
 function slotAfterDone(routine: Routine, days: number, checks: readonly RoutineCheck[]): Day {
-  const nexts = resultsOf(routine, checks).map(({ doneOn }) => addDays(doneOn, days));
-  return [routine.anchorDate, ...nexts].sort().at(-1) as Day;
+  const results = resultsOf(routine, checks);
+  const nexts = results.map(({ doneOn }) => addDays(doneOn, days));
+  let slot = [routine.anchorDate, ...nexts].sort().at(-1) as Day;
+  // 旧版导来的，可能已经提前做过这一次；不跳过去就会一直挂着「已勾却晚了」
+  const handled = new Set(results.map((result) => result.slot));
+  while (handled.has(slot)) slot = addDays(slot, days);
+  return slot;
 }
 
 export interface Due {
@@ -329,7 +334,8 @@ function entryOfDay(
     slot,
     steps: routine.steps.map((step) => ({
       ...step,
-      done: own.some((check) => check.slot === slot && check.stepId === step.id),
+      // 后来才补勾的不算在这一天头上，不然会写成「没做完，2/2 步」
+      done: own.some((check) => check.slot === slot && check.stepId === step.id && check.doneOn <= day),
     })),
   });
   const results = resultsOf(routine, own).filter(({ doneOn }) => doneOn === day);

@@ -58,7 +58,7 @@ export const dayOf = (moment: Date | EditTime, timeZone: string): Day =>
 export const clockOf = (moment: Date | EditTime, timeZone: string): string =>
   wallClock(new Date(moment), timeZone).time.slice(0, 5);
 
-/** 当地某天几点几分是哪个时刻。换夏令时跳过的那段，算到跳过之后。 */
+/** 当地某天几点几分是哪个时刻。换夏令时跳过的那段钟点不存在，算到旁边一小时。 */
 export function momentAt(day: Day, clock: string, timeZone: string): EditTime {
   const wanted = Date.parse(`${day}T${clock}:00.000Z`);
   let guess = wanted;
