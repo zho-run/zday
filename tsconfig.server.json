@@ -12,7 +12,8 @@
     "registry/define.ts",
     "registry/server.ts",
     "apps/shared",
-    "apps/server"
+    "apps/server",
+    "migrate"
   ],
   "exclude": ["**/*.test.ts", "**/*.test.tsx"]
 }

@@ -16,6 +16,24 @@ data/
 # iPhone 工程由 CI 现场生成
 apps/mobile/ios/
 
+# 安卓工程：编译产物、本机配置，和每次 cap sync 重新生成的部分
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/capacitor-cordova-android-plugins/
+apps/mobile/android/app/src/main/assets/
+apps/mobile/android/app/src/main/res/xml/config.xml
+local.properties
+*.apk
+*.aab
+
+# 签名密钥和它的密码
+*.jks
+*.keystore
+*.key
+*.key.pub
+signing-passwords.txt
+
 # Windows 外壳的编译产物和 Tauri 生成的描述文件
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/

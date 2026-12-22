@@ -13,6 +13,7 @@
     "apps/shared",
     "apps/web",
     "apps/server",
+    "migrate",
     "vitest.config.ts"
   ]
 }

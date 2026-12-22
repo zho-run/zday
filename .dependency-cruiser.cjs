@@ -71,6 +71,13 @@ module.exports = {
       },
       to: { path: "^foundation/testing/" },
     },
+    {
+      // migrate 认识每一张表，切换满一个月后整个删掉：谁引用它都会跟着坏
+      name: "谁都不许引用-migrate",
+      severity: "error",
+      from: { path: "^(core|foundation|features|registry|apps)/" },
+      to: { path: "^migrate/" },
+    },
     { name: "不许循环引用", severity: "error", from: {}, to: { circular: true } },
     { name: "引用必须找得到", severity: "error", from: {}, to: { couldNotResolve: true } },
   ],
