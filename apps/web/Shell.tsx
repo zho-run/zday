@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
+import { openLocalDb } from "#foundation/client/local-db.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { useSyncState } from "#foundation/client/sync/run-sync.ts";
 import { describeSync } from "./describe-sync.ts";
@@ -51,7 +52,7 @@ function useOpenedDb() {
   const db = useLocalDb();
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   useEffect(() => {
-    db.open().catch((error: unknown) => setFailure({ error }));
+    openLocalDb(db).catch((error: unknown) => setFailure({ error }));
   }, [db]);
   if (failure) throw failure.error;
 }
