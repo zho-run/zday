@@ -26,7 +26,8 @@ const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "-z"
   encoding: "utf8",
 })
   .split("\0")
-  .filter((file) => file !== "" && existsSync(join(root, file)));
+  // migrate 不参加演练：它的职责就是认识每一张表，而且用完即删
+  .filter((file) => file !== "" && !file.startsWith("migrate/") && existsSync(join(root, file)));
 const features = readdirSync(join(root, "features"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);

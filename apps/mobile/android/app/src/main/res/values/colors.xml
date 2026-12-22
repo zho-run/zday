@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 和网页浅色底色同一个值；深色的在 values-night -->
+    <color name="page_background">#eef1f6</color>
+</resources>

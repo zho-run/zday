@@ -32,3 +32,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level=high --prod
       - run: pnpm gate
+
+  image:
+    needs: gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 打镜像并推到 ghcr
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image=ghcr.io/haiouzh/zday
+          short="sha-${GITHUB_SHA::7}"
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$image:$short" -t "$image:latest" .
+          docker push "$image:$short"
+          docker push "$image:latest"

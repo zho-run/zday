@@ -1,5 +1,7 @@
 import { Dexie, type Table } from "dexie";
 import type { EditTime } from "#core/edit-time.ts";
+import { settingTable } from "#core/settings.ts";
+import type { UsageReport } from "#core/sync-protocol.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
 import type { ClientTidy, FeatureClient } from "./feature-client.ts";
 
@@ -31,9 +33,41 @@ export interface LocalStateValues {
   latestSeen: EditTime;
   /** 推出去还没收到回执的那一批：一字不差就用同一个编号重发。 */
   lastPush: { requestId: string; signature: string };
+  /** 用了几次，还没报给服务器的：`JSON.stringify([日期, 编号, 动作])` → 次数。 */
+  uses: Record<string, number>;
+  /** 正在报的那一批：发成了才删，断在半路按原样重发。 */
+  usesInFlight: UsageReport;
+  /** 报使用次数时认出这台设备的随机编号。 */
+  deviceId: string;
+  /** 上次报使用次数的时刻。 */
+  usesSentAt: EditTime;
+  /** 完整取到过一遍服务器上的记录。没有它时，本机是空的不代表服务器上也是空的。 */
+  syncedOnce: true;
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
 }
+
+/** 本机库这么久没回话就当打不开：iPhone 上偶尔请求发出去就再没下文，不报错页面会一直空着。 */
+export const DB_TIMEOUT_MS = 8_000;
+
+export function failIfTooSlow<Result>(work: PromiseLike<Result>): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("本机的数据库一直没打开")), DB_TIMEOUT_MS);
+    work.then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** 打开本机库；打不开或一直没下文都抛错。 */
+export const openLocalDb = (db: LocalDb) => failIfTooSlow(db.open());
 
 export interface LocalDbOptions {
   tables: readonly SyncTable[];
@@ -50,7 +84,7 @@ export class LocalDb extends Dexie {
 
   constructor({ tables, features = [], name = "zday" }: LocalDbOptions) {
     super(name);
-    this.syncTables = new Map(tables.map((table) => [table.name, table]));
+    this.syncTables = new Map([settingTable as SyncTable, ...tables].map((table) => [table.name, table]));
     this.tidyByTable = new Map(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
     // 所有功能共用这一套，加功能、加字段都不用升这个版本
     this.version(1).stores({ rows: "[table+id], [table+sort]", outbox: "[table+id]", state: "key" });

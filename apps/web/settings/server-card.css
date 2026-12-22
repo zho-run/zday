@@ -1,0 +1,20 @@
+.server-log {
+  width: 100%;
+  color: var(--color-ink-2);
+  font-size: var(--text-size-caption);
+}
+
+/* 上下留够，手指点得中 */
+.server-log summary {
+  padding: var(--space-3) 0;
+  cursor: pointer;
+}
+
+/* 记录里有很长的镜像名，手机上要折行，不能把页面撑宽 */
+.server-log pre {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

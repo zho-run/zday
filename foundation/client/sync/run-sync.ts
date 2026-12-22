@@ -4,18 +4,33 @@ import { ZodError } from "zod";
 import { type LedgerNotice, ledgerNoticeSchema } from "#core/sync-protocol.ts";
 import { onConnectionChange, readConnection } from "../connection.ts";
 import type { LocalDb } from "../local-db.ts";
+import { shellKind } from "../shell-kind.ts";
 import { createServerRequests, RefusedError, ServerFailedError, UnreachableError } from "./request.ts";
 import { createSyncSchedule, type RunCause, type RunResult } from "./schedule.ts";
 import { createLedgerStream } from "./stream.ts";
-import { BadReplyError, countOutbox, LedgerBehindError, type SyncRequest, syncOnce } from "./sync-once.ts";
+import {
+  BadReplyError,
+  countOutbox,
+  LedgerBehindError,
+  LedgerReplacedError,
+  mergeWithServer,
+  replaceWithServer,
+  type SyncRequest,
+  syncOnce,
+} from "./sync-once.ts";
+
+type StoppedPhase = "refused" | "behind" | "replaced" | "unconfigured";
 
 export interface SyncState {
   /**
    * offline：没连上；failed：连上了但没同步成，原因在 failure。这两种会自己再试。
-   * refused：令牌不对；behind：服务器的账本比本机读过的还短。这两种停下等人。
+   * refused：令牌不对；behind：服务器的账本比本机读过的还短；replaced：服务器换了一份不相干的数据；
+   * unconfigured：外壳里还没填服务器地址。这四种停下等人。
    */
-  phase: "idle" | "syncing" | "offline" | "failed" | "refused" | "behind";
+  phase: "idle" | "syncing" | "offline" | "failed" | StoppedPhase;
   failure: string | null;
+  /** 排查用的原话，只在 failed 时看，摆在设置页的小字里。 */
+  detail?: string;
   waiting: number;
   blocked: number;
   lastSyncedAt: string | null;
@@ -26,6 +41,10 @@ export interface RunningSync {
   subscribe(listener: () => void): () => void;
   /** 现在就同步一轮，停下等人的也重新开始。 */
   restart(): void;
+  /** 停在 behind 或 replaced 时用：本机的行全部重新传一遍，两边合并，然后接着同步。 */
+  realign(): Promise<void>;
+  /** 停在 replaced 时用：不要本机的，换成服务器上的。没传上去的还是会传。 */
+  takeServerData(): Promise<void>;
   stop(): void;
 }
 
@@ -93,17 +112,22 @@ export function startSync(db: LocalDb): RunningSync {
       if (used !== requests) return { ok: false };
       if (error instanceof RefusedError) return waitForPerson("refused");
       if (error instanceof LedgerBehindError) return waitForPerson("behind");
+      if (error instanceof LedgerReplacedError) return waitForPerson("replaced");
       if (error instanceof UnreachableError) {
         setState({ phase: "offline" });
         return { ok: false };
       }
       console.error("同步出错：", error);
-      setState({ phase: "failed", failure: describeFailure(error) });
+      setState({
+        phase: "failed",
+        failure: describeFailure(error),
+        detail: error instanceof Error ? error.message : String(error),
+      });
       return { ok: false, retryAfterMs: error instanceof ServerFailedError ? error.retryAfterMs : undefined };
     }
   };
 
-  const waitForPerson = (phase: "refused" | "behind"): RunResult => {
+  const waitForPerson = (phase: StoppedPhase): RunResult => {
     schedule.setRun(null);
     stream.stop();
     setState({ phase });
@@ -116,7 +140,13 @@ export function startSync(db: LocalDb): RunningSync {
     schedule.requestSync("resume");
   };
   const restart = () => {
-    requests = createServerRequests(readConnection());
+    const connection = readConnection();
+    requests = createServerRequests(connection);
+    // 外壳里的页面不是从服务器上打开的，没填地址就无处可连，一直试只会一直报错
+    if (connection.baseUrl === "" && shellKind() !== "web") {
+      waitForPerson("unconfigured");
+      return;
+    }
     schedule.setRun(run);
     reconnect();
   };
@@ -126,7 +156,7 @@ export function startSync(db: LocalDb): RunningSync {
     if (counts.waiting > 0) schedule.notifyWrite();
   });
 
-  const isStopped = () => state.phase === "refused" || state.phase === "behind";
+  const isStopped = () => ["refused", "behind", "replaced", "unconfigured"].includes(state.phase);
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") schedule.flushNow();
     else onBack();
@@ -147,6 +177,14 @@ export function startSync(db: LocalDb): RunningSync {
       return () => listeners.delete(listener);
     },
     restart,
+    realign: async () => {
+      await mergeWithServer(db);
+      restart();
+    },
+    takeServerData: async () => {
+      await replaceWithServer(db);
+      restart();
+    },
     stop: () => {
       outbox.unsubscribe();
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -159,11 +197,16 @@ export function startSync(db: LocalDb): RunningSync {
 }
 
 function describeFailure(error: unknown): string {
-  if (error instanceof ServerFailedError) return error.message;
-  if (error instanceof BadReplyError || error instanceof ZodError) {
-    return "服务器的回应看不懂，可能两边版本差得太多";
+  if (error instanceof ServerFailedError) {
+    // 404 多半是地址填错了，下一步跟服务器坏了不一样
+    return error.status === 404
+      ? "这个地址上没有找到服务，去设置里看看服务器地址"
+      : "服务器出了点问题，一直这样就去看看服务器";
   }
-  return "本机的数据读写不了，可能是空间满了";
+  if (error instanceof BadReplyError || error instanceof ZodError) {
+    return "服务器的回应看不懂，把服务器和这台设备都更新到新版";
+  }
+  return "本机的数据读写不了，可能是空间满了，腾点地方再打开";
 }
 
 export const RunningSyncContext = createContext<RunningSync | null>(null);

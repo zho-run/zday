@@ -11,13 +11,18 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { timeZoneSetting } from "#core/settings.ts";
 import { copyText } from "#foundation/client/copy-text.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
-import { LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { createRowReader, LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { saveSetting } from "#foundation/client/settings.ts";
 import { type Clip, clipTable, MAX_CLIP_LENGTH } from "../define.ts";
+import { ClipDayBlock } from "./ClipDayBlock.tsx";
 import { ClipPage } from "./ClipPage.tsx";
 import { filterClips } from "./filter-clips.ts";
+import { searchClips } from "./search-clips.ts";
 
 vi.mock("#foundation/client/copy-text.ts", () => ({ copyText: vi.fn() }));
 
@@ -29,15 +34,21 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-const open = () =>
+const open = (address = "/clip") =>
   render(
     <LocalDbContext value={db}>
-      <ClipPage />
+      <MemoryRouter initialEntries={[address]}>
+        <ClipPage />
+      </MemoryRouter>
     </LocalDbContext>,
   );
+const onPhone = () =>
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
 const savedTexts = async () => (await listRows(db, clipTable)).map(({ text }) => text);
 const input = () => screen.getByLabelText<HTMLTextAreaElement>("存点什么");
 const editor = () => screen.getByLabelText<HTMLTextAreaElement>("改内容");
@@ -99,6 +110,9 @@ test("没存进去，这时又打了几个字：两段都在", async () => {
   fireEvent.keyDown(input(), { key: "Enter" });
   fireEvent.change(input(), { target: { value: "正在打的" } });
   await screen.findByRole("alert");
+  expect(input().value).toBe("前一条\n正在打的");
+  cleanup();
+  open();
   expect(input().value).toBe("前一条\n正在打的");
 });
 
@@ -165,16 +179,85 @@ test("复制成没成要说对；连着点，提示从最后一次算起", async
   }
 });
 
-test("删除要点两次", async () => {
-  await saveRow(db, clipTable, { text: "留着" });
-  await saveRow(db, clipTable, { text: "不要了" });
+test("删除点一下就删，原位置能撤销：撤销回来还是原来那一条、原来的位置", async () => {
+  for (const text of ["最早", "中间", "最新"]) await saveRow(db, clipTable, { text });
+  const before = await listRows(db, clipTable);
   open();
-  const item = (await screen.findByText("不要了")).closest("li") as HTMLElement;
+  const item = (await screen.findByText("中间")).closest("li") as HTMLElement;
   await userEvent.click(within(item).getByRole("button", { name: "删除" }));
-  expect(await savedTexts()).toEqual(["不要了", "留着"]);
-  await userEvent.click(within(item).getByRole("button", { name: "确认删除" }));
-  await waitFor(() => expect(screen.queryByText("不要了")).toBeNull());
-  expect(await savedTexts()).toEqual(["留着"]);
+  const shown = () => screen.getAllByRole("listitem").map((row) => row.textContent);
+  await waitFor(() => expect(shown()[1]).toBe("已删除「中间」撤销"));
+  expect(await savedTexts()).toEqual(["最新", "最早"]);
+  await click("撤销");
+  await waitFor(() => expect(shown()[1]).toContain("中间"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "撤销" })).toBeNull());
+  expect(await listRows(db, clipTable)).toMatchObject(before.map(({ id, createdAt }) => ({ id, createdAt })));
+});
+
+test("手机上回车是换行，不会把打了一半的存下去", async () => {
+  onPhone();
+  open();
+  fireEvent.change(input(), { target: { value: "第一行" } });
+  const enter = createEvent.keyDown(input(), { key: "Enter" });
+  fireEvent(input(), enter);
+  expect(enter.defaultPrevented).toBe(false);
+  expect(input().value).toBe("第一行");
+  expect(input().placeholder).not.toContain("回车");
+  expect(input().getAttribute("enterkeyhint")).toBe("enter");
+  expect(await savedTexts()).toEqual([]);
+});
+
+test("打到一半切走再回来字还在，存下以后就清掉", async () => {
+  open();
+  fireEvent.change(input(), { target: { value: "打了一半" } });
+  cleanup();
+  open();
+  expect(input().value).toBe("打了一半");
+  await click("存下");
+  await screen.findByText("打了一半");
+  cleanup();
+  open();
+  expect(input().value).toBe("");
+});
+
+test("没存进去就切走了，回来字还在", async () => {
+  breakStorage();
+  open();
+  fireEvent.change(input(), { target: { value: "重要的话" } });
+  await click("存下");
+  await screen.findByRole("alert");
+  cleanup();
+  open();
+  expect(input().value).toBe("重要的话");
+});
+
+test("存的那一下还没落盘就切走、后来没存进去：字不能跟着没了", async () => {
+  breakStorage();
+  open();
+  fireEvent.change(input(), { target: { value: "别丢" } });
+  fireEvent.click(screen.getByRole("button", { name: "存下" }));
+  cleanup();
+  open();
+  expect(input().value).toBe("别丢");
+});
+
+test("时刻按设置里的时区写，不按这台设备的", async () => {
+  await saveSetting(db, timeZoneSetting, "Pacific/Kiritimati");
+  await saveRow(db, clipTable, { text: "取用", createdAt: "2020-01-01T00:00:00.000Z" });
+  open();
+  expect(await screen.findByText("2020-01-01 14:00")).toBeTruthy();
+});
+
+test("带着搜索词和某一条打开：只列搜到的，那一条标出来、长文也展开", async () => {
+  await saveRow(db, clipTable, { id: "long", text: `${"长".repeat(500)}结尾的暗号` });
+  await saveRow(db, clipTable, { id: "other", text: "不相干" });
+  open("/clip?q=暗号#long");
+  const hit = (await screen.findByText(/结尾的暗号/)).closest("li") as HTMLElement;
+  expect(hit.id).toBe("long");
+  expect(hit.hasAttribute("data-hit")).toBe(true);
+  expect(screen.queryByText("不相干")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("搜索随手存").value).toBe("暗号");
+  expect((await searchClips(createRowReader(db), "暗号"))[0]?.to).toBe("/clip?q=%E6%9A%97%E5%8F%B7#long");
 });
 
 test("改内容：保存后变了，取消不变", async () => {
@@ -255,13 +338,13 @@ test("编辑没存进去、删除没删掉，都说出来", async () => {
   expect(editor().value).toBe("我改的");
   await click("取消");
   await click("删除");
-  await click("确认删除");
-  expect((await screen.findByRole("alert")).textContent).toContain("没删掉");
+  expect((await screen.findByRole("alert")).textContent).toContain("没删除成");
   expect(await savedTexts()).toEqual(["旧的"]);
 });
 
 test("搜索看内容也看网页标题，几个词要全中；能按链接和文字筛", () => {
-  const clip = (text: string, linkTitle: string | null = null) => ({ text, linkTitle }) as Clip;
+  const clip = (text: string, linkTitle: string | null = null) =>
+    ({ text, linkTitle, linkTitleOf: text }) as Clip;
   const clips = [clip("买牛奶"), clip("https://a.com", "Milk 牛奶测评"), clip("看这个 https://b.com")];
   const find = (kind: "all" | "link" | "text", query: string) =>
     filterClips(clips, { kind, query }).map(({ text }) => text);
@@ -269,4 +352,52 @@ test("搜索看内容也看网页标题，几个词要全中；能按链接和�
   expect(find("all", " milk  测评 ")).toEqual(["https://a.com"]);
   expect(find("link", "")).toEqual(["https://a.com"]);
   expect(find("text", "")).toEqual(["买牛奶", "看这个 https://b.com"]);
+});
+
+test("复制成了才记一次使用", async () => {
+  await saveRow(db, clipTable, { text: "取用" });
+  open();
+  const button = await screen.findByRole("button", { name: "复制" });
+  vi.mocked(copyText).mockResolvedValueOnce(false).mockResolvedValue(true);
+  await userEvent.click(button);
+  await userEvent.click(button);
+  await waitFor(async () => expect(Object.values((await db.readState("uses")) ?? {})).toEqual([1]));
+  expect(Object.keys((await db.readState("uses")) ?? {})[0]).toContain('"clip","copy"');
+});
+
+test("取过了、没有标题的链接，照样显示网址", async () => {
+  await saveRow(db, clipTable, { id: "a", text: "https://a.example/", linkTitleOf: "https://a.example/" });
+  open();
+  expect((await screen.findByRole("link")).textContent).toBe("https://a.example/");
+});
+
+test("今天页那一块：只数当天的，点开才看得到；一条没有就整块不出现", async () => {
+  // 时区默认上海：这两条分别是 22 日最后一刻和 23 日零点整
+  await saveRow(db, clipTable, { text: "当天的" }, new Date("2026-12-22T15:59:59.999Z"));
+  await saveRow(db, clipTable, { text: "下一天的" }, new Date("2026-12-22T16:00:00.000Z"));
+  const block = (day: string) => (
+    <LocalDbContext value={db}>
+      <ClipDayBlock day={day} />
+    </LocalDbContext>
+  );
+  const { rerender, container } = render(block("2026-12-22"));
+  await screen.findByRole("button", { name: "随手存 1 条" });
+  expect(screen.queryByText("当天的")).toBeNull();
+  await click("随手存 1 条");
+  expect(screen.getByText("当天的")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "编辑" })).toBeNull();
+  rerender(block("2026-12-25"));
+  await waitFor(() => expect(container.textContent).toBe(""));
+});
+
+test("总搜索按内容和网页标题都找得到，点了知道是哪天的", async () => {
+  const first = await saveRow(db, clipTable, {
+    text: "https://a.example/",
+    linkTitle: "牛奶测评",
+    linkTitleOf: "https://a.example/",
+  });
+  await saveRow(db, clipTable, { text: "别的" });
+  const found = await searchClips({ list: (table) => listRows(db, table) }, "牛奶");
+  expect(found).toMatchObject([{ id: first.id, text: "牛奶测评", at: first.createdAt }]);
+  expect(found).toHaveLength(1);
 });

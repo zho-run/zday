@@ -140,7 +140,8 @@ test("改对令牌之后，旧令牌迟到的「不认」不会把同步又停�
   for (const release of late) release();
   await saveRow(db, pebbleTable, { text: "一" });
   await vi.waitFor(() => expect(store.latestSeq()).toBe(1));
-  expect(sync.getState().phase).toBe("idle");
+  // 服务器收下时，这边可能还在收尾
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("idle"));
 });
 
 test("同步途中换了服务器：旧服务器迟到的回应不写进本机，也不冒充「正常」", async () => {
@@ -189,6 +190,27 @@ test("服务器的账本变短了：通道自己重连上时就看得出来，�
   await vi.waitFor(() => expect(sync?.getState().phase).toBe("behind"));
 });
 
+test("停在账本变短时重新对一遍：少掉的行回到服务器，接着正常同步", async () => {
+  const database = openDatabase(":memory:");
+  store = createRowStore(database, [pebbleTable], [pebbleServer]);
+  app = createTestApp();
+  sync = startSync(db);
+  await saveRow(db, pebbleTable, { text: "一" });
+  await saveRow(db, pebbleTable, { text: "二" });
+  await vi.waitFor(() => expect(store.latestSeq()).toBe(2));
+  await settle();
+  database.exec("DELETE FROM ledger WHERE seq > 1; DELETE FROM pebbles WHERE text = '二'");
+  sync.restart();
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("behind"));
+
+  await sync.realign();
+
+  await vi.waitFor(() => expect(sync?.getState()).toMatchObject({ phase: "idle", waiting: 0 }));
+  expect(store.list(pebbleTable).map((row) => (row as Pebble).text)).toContain("二");
+  await saveRow(db, pebbleTable, { text: "三" });
+  await vi.waitFor(() => expect(store.list(pebbleTable)).toHaveLength(3));
+});
+
 test("刚断过网：通道重新连上就立刻去拉，不等退避；普通的「有动静」不打断退避", async () => {
   const say = takeOverStream();
   const answer = fetchApp.getMockImplementation() as Answer;
@@ -219,14 +241,18 @@ test("刚断过网：通道重新连上就立刻去拉，不等退避；普通�
 });
 
 test.each([
-  ["地址填错，服务器回 404", () => new Response("没有", { status: 404 }), /404/],
-  ["回来的格式不对", () => Response.json({ ok: true }), /看不懂/],
-])("%s：说清楚是什么，不说成连不上", async (_, reply, detail) => {
+  ["地址填错，服务器回 404", () => new Response("没有", { status: 404 }), /地址/, /404/],
+  ["回来的格式不对", () => Response.json({ ok: true }), /看不懂/, /./],
+])("%s：说清楚是什么，不说成连不上", async (_, reply, failure, detail) => {
   fetchApp.mockImplementation(async () => reply());
   await saveRow(db, pebbleTable, { text: "一" });
   sync = startSync(db);
   await vi.waitFor(() => expect(sync?.getState().phase).toBe("failed"));
-  expect(sync.getState()).toMatchObject({ waiting: 1, failure: expect.stringMatching(detail) });
+  expect(sync.getState()).toMatchObject({
+    waiting: 1,
+    failure: expect.stringMatching(failure),
+    detail: expect.stringMatching(detail),
+  });
 });
 
 test("本机写不进去：也说清楚，不说成连不上", async () => {

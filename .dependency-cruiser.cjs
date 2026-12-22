@@ -57,6 +57,12 @@ module.exports = {
       to: { path: "^(foundation|features/[^/]+/(client|server))/" },
     },
     {
+      name: "两端共用的外壳代码不引两端代码",
+      severity: "error",
+      from: { path: "^apps/shared/" },
+      to: { path: "^(foundation|features|registry|apps/(web|server))/" },
+    },
+    {
       name: "测试工具只给测试用",
       severity: "error",
       from: {
@@ -64,6 +70,13 @@ module.exports = {
         pathNot: "(\\.test\\.tsx?$|^foundation/testing/)",
       },
       to: { path: "^foundation/testing/" },
+    },
+    {
+      // migrate 认识每一张表，切换满一个月后整个删掉：谁引用它都会跟着坏
+      name: "谁都不许引用-migrate",
+      severity: "error",
+      from: { path: "^(core|foundation|features|registry|apps)/" },
+      to: { path: "^migrate/" },
     },
     { name: "不许循环引用", severity: "error", from: {}, to: { circular: true } },
     { name: "引用必须找得到", severity: "error", from: {}, to: { couldNotResolve: true } },

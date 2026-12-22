@@ -36,6 +36,27 @@ body {
 .shell-page {
   flex: 1;
   padding: var(--space-4) 0;
+
+  /* 键盘弹出时底下留出它那么高，被挡住的框才滚得上来 */
+  padding-bottom: calc(var(--space-4) + var(--keyboard-height, 0px));
+}
+
+/*
+ * 手机外壳里整页不滚，只有中间那一段滚：iPhone 外壳锁掉了外层滚动（不锁的话键盘一弹整页被顶飞），
+ * 整页滚就滚不动了。
+ */
+:root[data-shell] .shell {
+  height: 100dvh;
+}
+
+:root[data-shell] .shell-page {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 安卓外壳的原生层已经让过状态栏，这里再让就是双倍空白 */
+:root[data-shell="android"] .shell {
+  padding-top: 0;
 }
 
 .shell-nav {
@@ -84,6 +105,11 @@ body {
   line-height: 1.7;
 }
 
+.app-download {
+  min-height: var(--space-8);
+  text-decoration: none;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;
@@ -92,9 +118,193 @@ body {
   color: var(--color-ink-2);
 }
 
+.day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* 放不下时（带年份的日期、很窄的屏）右边两个按钮整组换到下一行 */
+.day-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.day-switch {
+  display: flex;
+  align-items: center;
+}
+
+/* 375 宽的手机上「‹ 日期 ›」和右边两个按钮要排在一行，左右留白都收着 */
+.day-step {
+  min-width: var(--space-7);
+  min-height: var(--space-8);
+  padding: 0;
+  font-size: var(--text-size-h1);
+  text-decoration: none;
+}
+
+.day-name {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-8);
+  border-radius: var(--radius-ctl);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.day-name:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+}
+
+.day-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.day-actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.day-actions .ds-btn {
+  min-height: var(--space-8);
+  padding: 0 var(--space-2);
+  text-decoration: none;
+}
+
+.day-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.block-problem {
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.search-query {
+  width: 100%;
+  min-height: var(--space-8);
+}
+
+.search-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-list li + li {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.search-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-8);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.search-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-day {
+  flex: none;
+}
+
+.features-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.features-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-8);
+  cursor: pointer;
+}
+
+.features-row input {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  accent-color: var(--color-accent);
+}
+
+.features-note {
+  display: block;
+}
+
+/* 从搜索点进来的那一条。加在哪个功能的行上都行，所以放在这里 */
+[data-hit] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  background: var(--color-accent-soft);
+  scroll-margin-top: var(--space-8);
+}
+
+.hidden-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.hidden-line p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.hidden-line-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 /* 老办法复制时用一下的输入框：要在页面里才选得中，但不能让页面跳动 */
 .copy-holder {
   position: fixed;
   top: 0;
   opacity: 0;
+}
+
+/* 手指点的屏幕上，按钮和输入框至少 44 高，小了容易点到旁边那个 */
+@media (pointer: coarse) {
+  .ds-btn,
+  .ds-input {
+    min-height: 44px;
+  }
+
+  .day-step {
+    min-width: 44px;
+  }
+
+  /* 左箭头的热区伸进页面留白里，375 宽上日期和右边两个按钮才排得成一行 */
+  .day-switch {
+    margin-left: calc(-1 * var(--space-3));
+  }
 }

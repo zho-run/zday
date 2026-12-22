@@ -36,5 +36,10 @@
       }
     ]
   },
-  "ignoreFiles": ["apps/web/styles/tokens.css", "apps/web/styles/components.css", "**/dist/**"]
+  "ignoreFiles": [
+    "apps/web/styles/tokens.css",
+    "apps/web/styles/components.css",
+    "**/dist/**",
+    "apps/mobile/android/**"
+  ]
 }
