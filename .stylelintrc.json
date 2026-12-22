@@ -1,0 +1,40 @@
+{
+  "extends": "stylelint-config-standard",
+  "plugins": ["stylelint-declaration-strict-value"],
+  "rules": {
+    "color-no-hex": true,
+    "color-named": "never",
+    "function-disallowed-list": ["rgb", "rgba", "hsl", "hsla", "oklch", "lab", "lch"],
+    "scale-unlimited/declaration-strict-value": [
+      [
+        "/color$/",
+        "background",
+        "fill",
+        "stroke",
+        "font-size",
+        "gap",
+        "row-gap",
+        "column-gap",
+        "/^padding/",
+        "/^margin/",
+        "border-radius",
+        "z-index"
+      ],
+      {
+        "ignoreValues": [
+          "0",
+          "auto",
+          "inherit",
+          "transparent",
+          "none",
+          "currentcolor",
+          "/^env\\(/",
+          "/^calc\\([^0-9]*var\\(/"
+        ],
+        "expandShorthand": true,
+        "message": "用 design-system 的变量，不写裸值"
+      }
+    ]
+  },
+  "ignoreFiles": ["apps/web/styles/tokens.css", "apps/web/styles/components.css", "**/dist/**"]
+}

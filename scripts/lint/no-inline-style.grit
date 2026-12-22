@@ -1,0 +1,7 @@
+language js
+
+JsxAttribute() as $attribute where {
+  $attribute <: contains `style`,
+  $attribute <: r"^style\s*=[\s\S]*",
+  register_diagnostic(span=$attribute, message="不写行内样式：写进 .css，用 design-system 的变量", severity="error")
+}

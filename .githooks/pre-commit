@@ -1,0 +1,7 @@
+#!/bin/sh
+# 仓库公开：提交前先查这次改动里有没有密钥。没装 gitleaks 就不许提交。
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "没装 gitleaks，不能提交。Windows 上运行：winget install Gitleaks.Gitleaks" >&2
+  exit 1
+fi
+exec gitleaks git --staged --no-banner --redact --verbose

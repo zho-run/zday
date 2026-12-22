@@ -1,0 +1,28 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# 数据与密钥：仓库公开，一律不进
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+
+# iPhone 工程由 CI 现场生成
+apps/mobile/ios/
+
+# 本机工具状态
+.claude/
+.dispatch/
+.worktrees/
+docs_local/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

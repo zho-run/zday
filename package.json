@@ -1,0 +1,64 @@
+{
+  "name": "zday",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22.18.0",
+    "pnpm": ">=11.0.0 <12"
+  },
+  "imports": {
+    "#core/*": "./core/*",
+    "#foundation/*": "./foundation/*",
+    "#features/*": "./features/*",
+    "#registry/*": "./registry/*"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build apps/web",
+    "start": "node apps/server/main.ts",
+    "lint": "biome check --error-on-warnings .",
+    "lint:css": "stylelint \"{apps,features,foundation}/**/*.css\" --allow-empty-input",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json",
+    "check:layers": "depcruise --config .dependency-cruiser.cjs core foundation features registry apps/web apps/server",
+    "check:vocabulary": "node scripts/check-vocabulary.mjs",
+    "check:cards": "node scripts/check-feature-cards.mjs",
+    "check:wait": "node scripts/check-no-real-wait.mjs",
+    "check:roadmap": "python scripts/docs_snap.py && python scripts/check_roadmap.py docs_local",
+    "test": "vitest run",
+    "gate": "node scripts/gate.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "better-sqlite3": "^12.11.1",
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "hono": "^4.13.27",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dependency-cruiser": "^18.9.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^29.1.1",
+    "stylelint": "^18.2.0",
+    "stylelint-config-standard": "^41.1.0",
+    "stylelint-declaration-strict-value": "^1.13.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
+  }
+}
