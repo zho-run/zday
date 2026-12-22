@@ -1,19 +1,48 @@
-import { useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes } from "react-router";
-import type { FeatureClient } from "#foundation/client/feature-client.ts";
+import { useLiveQuery } from "dexie-react-hooks";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
+import { dayOf } from "#core/day.ts";
+import type { FeatureDefine } from "#core/feature-define.ts";
+import { hiddenPartsSetting, timeZoneSetting } from "#core/settings.ts";
+import { useNow } from "#foundation/client/clock.ts";
+import type { FeatureClient, FeaturePage } from "#foundation/client/feature-client.ts";
+import { recordUse } from "#foundation/client/record-use.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
+import { readSetting } from "#foundation/client/settings.ts";
 import { useSyncState } from "#foundation/client/sync/run-sync.ts";
+import { searchPart } from "../shared/shell-parts.ts";
+import { DayPage } from "./DayPage.tsx";
 import { describeSync } from "./describe-sync.ts";
+import { HiddenNotice } from "./HiddenNotice.tsx";
+import { type HiddenParts, isHidden } from "./hidden-parts.ts";
+import { SearchPage } from "./SearchPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 
 const SETTINGS_PATH = "/settings";
 
-/** 外壳：导航和页面都从登记的功能里来，它自己只有「设置」。 */
-export function Shell({ features }: { features: readonly FeatureClient[] }) {
+/** 外壳：今天、搜索、设置是它自己的，其余的入口、块和页面都从登记的功能里来。 */
+export function Shell({
+  features,
+  defines,
+}: {
+  features: readonly FeatureClient[];
+  defines: readonly FeatureDefine[];
+}) {
   useOpenedDb();
-  const pages = features.flatMap(({ pages = [] }) => pages);
-  const navItems = pages.filter(({ inNav }) => inNav);
+  const now = useNow();
+  const settings = useLoadedSettings();
+  const hidden = settings?.hidden;
   const problem = describeSync(useSyncState()).problem;
+  const { pathname } = useLocation();
+  const isOnDay = pathname === "/" || pathname.startsWith("/day/");
+  const pages = features.flatMap(({ id, pages = [] }) =>
+    pages.map((page) => ({ ...page, partId: page.partId ?? id, featureId: id })),
+  );
+  const navPages = hidden
+    ? pages.filter(
+        ({ inNav, featureId, partId }) => inNav && !isHidden(hidden, featureId) && !isHidden(hidden, partId),
+      )
+    : [];
 
   return (
     <div className="shell">
@@ -24,16 +53,26 @@ export function Shell({ features }: { features: readonly FeatureClient[] }) {
         </NavLink>
       )}
       <main className="shell-page">
-        <Routes>
-          {pages.map(({ path, Component }) => (
-            <Route key={path} path={path} element={<Component />} />
-          ))}
-          <Route path={SETTINGS_PATH} element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to={navItems[0]?.path ?? SETTINGS_PATH} replace />} />
-        </Routes>
+        {settings && (
+          <PageRoutes
+            features={features}
+            defines={defines}
+            pages={pages}
+            hidden={settings.hidden}
+            today={dayOf(now, settings.timeZone)}
+            timeZone={settings.timeZone}
+          />
+        )}
       </main>
       <nav className="shell-nav" aria-label="页面">
-        {navItems.map(({ path, title }) => (
+        <Link
+          to="/"
+          className={isOnDay ? "shell-link active" : "shell-link"}
+          aria-current={isOnDay ? "page" : undefined}
+        >
+          今天
+        </Link>
+        {navPages.map(({ path, title }) => (
           <NavLink key={path} to={path} className="shell-link">
             {title}
           </NavLink>
@@ -43,6 +82,93 @@ export function Shell({ features }: { features: readonly FeatureClient[] }) {
         </NavLink>
       </nav>
     </div>
+  );
+}
+
+function PageRoutes({
+  features,
+  defines,
+  pages,
+  hidden,
+  today,
+  timeZone,
+}: {
+  features: readonly FeatureClient[];
+  defines: readonly FeatureDefine[];
+  pages: readonly (FeaturePage & { partId: string; featureId: string })[];
+  hidden: HiddenParts;
+  today: string;
+  timeZone: string;
+}) {
+  const shared = { features, defines, hidden, today };
+  const dayPage = <DayPage {...shared} timeZone={timeZone} />;
+  return (
+    <Routes>
+      <Route path="/" element={dayPage} />
+      <Route path="/day/:day" element={dayPage} />
+      <Route
+        path="/search"
+        element={
+          isHidden(hidden, searchPart.id) ? (
+            <HiddenNotice ids={[searchPart.id]} today={today} />
+          ) : (
+            <SearchPage {...shared} timeZone={timeZone} />
+          )
+        }
+      />
+      <Route path={SETTINGS_PATH} element={<SettingsPage {...shared} />} />
+      {pages.map(({ path, inNav, featureId, partId, Component }) => {
+        const hiding = [...new Set([featureId, partId])].filter((id) => id in hidden);
+        const page = <Component />;
+        return (
+          <Route
+            key={path}
+            path={path}
+            element={
+              hiding.length > 0 ? (
+                <HiddenNotice key={path} ids={hiding} today={today} />
+              ) : inNav ? (
+                page
+              ) : (
+                <OpenedPage key={path} partId={partId}>
+                  {page}
+                </OpenedPage>
+              )
+            }
+          />
+        );
+      })}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+/** 不在导航里的页面，进来一次记一次「打开」。 */
+function OpenedPage({ partId, children }: { partId: string; children: ReactNode }) {
+  const db = useLocalDb();
+  const hasRecorded = useRef(false);
+  useEffect(() => {
+    if (hasRecorded.current) return;
+    hasRecorded.current = true;
+    void recordUse(db, partId, "open");
+  }, [db, partId]);
+  return children;
+}
+
+/**
+ * 藏了哪些、用哪个时区；读出来之前是 undefined，这时不画页面。
+ * 不等的话，藏起来的东西会闪一下、还记成「打开过」。
+ * 「今天」也得拿这里读到的时区算：useToday() 分不清时区是读到的还是默认值，
+ * 默认值和设置差一天时，打开过去某天会被当成今天弹走。
+ */
+function useLoadedSettings(): { hidden: HiddenParts; timeZone: string } | undefined {
+  const db = useLocalDb();
+  return useLiveQuery(
+    async () => ({
+      hidden: await readSetting(db, hiddenPartsSetting),
+      timeZone: await readSetting(db, timeZoneSetting),
+    }),
+    [db],
   );
 }
 
