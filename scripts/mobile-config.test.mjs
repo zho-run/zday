@@ -34,11 +34,29 @@ test("键盘只由网页层让位：原生这边也让的话，输入框会被�
   expect(capacitor.plugins.Keyboard.resize).toBe("none");
 });
 
-test("原生露出来的底色和网页一样，启动和滚过头时不闪别的颜色", () => {
-  const [, page] = read("apps/web/styles/tokens.css").match(/--color-page:\s*(#[0-9a-f]{6});/i);
-  expect(capacitor.android.backgroundColor).toBe(page);
-  expect(capacitor.ios.backgroundColor).toBe(page);
-  expect(read(`${ANDROID}/app/src/main/res/values/colors.xml`)).toContain(`>${page}<`);
+test("原生露出来的底色跟着系统深浅、和网页是同一对颜色，状态栏的字看得见", () => {
+  const tokens = read("apps/web/styles/tokens.css");
+  const [, dark] = tokens.match(/--color-page:\s*(#[0-9a-f]{6});/i);
+  const [, light] = tokens.match(/prefers-color-scheme: light\)[^}]*--color-page:\s*(#[0-9a-f]{6});/i);
+  const res = `${ANDROID}/app/src/main/res`;
+  expect(read(`${res}/values/colors.xml`)).toContain(`>${light}<`);
+  expect(read(`${res}/values-night/colors.xml`)).toContain(`>${dark}<`);
+  // 配置里只能写一个值，写了就盖掉原生按系统选的颜色
+  expect(capacitor.android.backgroundColor).toBeUndefined();
+  expect(capacitor.ios?.backgroundColor).toBeUndefined();
+
+  const activity = read(`${ANDROID}/app/src/main/java/app/zday/MainActivity.java`);
+  expect(activity).toContain("R.color.page_background");
+  expect(activity).toContain("setAppearanceLightStatusBars(!isNight)");
+  expect(activity).toContain("onConfigurationChanged");
+
+  const controller = read("apps/mobile/scripts/ios/MainViewController.swift");
+  // 写死浅色字的话，浅色模式下看不见时间和电量
+  expect(controller).not.toContain("preferredStatusBarStyle");
+  for (const color of [dark, light]) {
+    const [r, g, b] = color.slice(1).match(/../g);
+    expect(controller).toContain(`red: 0x${r} / 255, green: 0x${g} / 255, blue: 0x${b} / 255`);
+  }
 });
 
 test("网页用到的插件原生工程里都装了，漏一个时调用只会静静地没反应", () => {

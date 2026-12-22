@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { addDays, clockOf, dayOf, momentAt } from "#core/day.ts";
+import { addDays, clockOf, dayOf, daysBetween, momentAt } from "#core/day.ts";
 import type { Period } from "#core/feature-define.ts";
-import type { Category, TimeEntry } from "../define.ts";
+import { type Category, formatDuration, minutesBetween, type TimeEntry } from "../define.ts";
 import { CategorySelect } from "./CategoryChoice.tsx";
 
 /** 结束钟点比开始早，就是跨到了第二天。 */
@@ -11,6 +11,19 @@ function periodFromClocks(day: string, from: string, to: string, timeZone: strin
     start: momentAt(day, from, timeZone),
     end: momentAt(to > from ? day : addDays(day, 1), to, timeZone),
   };
+}
+
+/** 跨到后面某天、又超过这么久的，多半是开始结束填反了或点错了上下午。 */
+const DOUBT_MINUTES = 12 * 60;
+
+function describeLength({ start, end }: Period, timeZone: string): { text: string; isDoubtful: boolean } {
+  const minutes = minutesBetween(start, end);
+  const length = `共 ${formatDuration(minutes)}`;
+  const endDay = dayOf(end, timeZone);
+  const later = daysBetween(dayOf(start, timeZone), endDay);
+  if (later === 0 || minutes <= DOUBT_MINUTES) return { text: length, isDoubtful: false };
+  const name = later === 1 ? "第二天" : `${Number(endDay.slice(5, 7))}月${Number(endDay.slice(8))}日`;
+  return { text: `到${name} ${clockOf(end, timeZone)}，${length}，对吗`, isDoubtful: true };
 }
 
 /** 改一条，或补一段空档。只交出动过的字段：没动的跟着库里走，别处的修改不会被盖回去。 */
@@ -57,6 +70,7 @@ export function EntryEditor({
     : !isTimeUntouched && period.end > now.toISOString()
       ? "结束时间还没到，不能记到以后"
       : null;
+  const length = period && !problem ? describeLength(period, timeZone) : null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -113,6 +127,7 @@ export function EntryEditor({
           onChange={(event) => setNote(event.target.value)}
         />
       </label>
+      {length && <p className={length.isDoubtful ? "time-line time-warn" : "time-line"}>{length.text}</p>}
       {problem && (
         <p className="time-problem" role="alert">
           {problem}
@@ -127,7 +142,7 @@ export function EntryEditor({
         </button>
         {onRemove && (
           <button type="button" className="ds-btn ds-btn--danger time-remove" onClick={onRemove}>
-            删掉
+            删除
           </button>
         )}
       </div>

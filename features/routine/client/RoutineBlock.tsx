@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { addDays, type Day, dayOf } from "#core/day.ts";
 import { useTimeZone, useToday } from "#foundation/client/clock.ts";
+import { useFirstSync } from "#foundation/client/first-sync.ts";
 import { useRows } from "#foundation/client/rows.ts";
 import {
   type DayEntry,
@@ -30,7 +31,10 @@ export function RoutineBlock({ day }: { day: Day }) {
   const checks = useRows(routineCheckTable);
   const today = useToday();
   const timeZone = useTimeZone();
+  const firstSync = useFirstSync();
   if (!routines || !checks) return null;
+  // 记录还没取回来时，空着不代表真没有：别引导去加
+  if (routines.length === 0 && firstSync !== "ready" && firstSync !== "noToken") return null;
   return day === today ? (
     <TodayRoutines routines={routines} checks={checks} today={today} timeZone={timeZone} />
   ) : (

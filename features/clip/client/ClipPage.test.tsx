@@ -11,10 +11,13 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { timeZoneSetting } from "#core/settings.ts";
 import { copyText } from "#foundation/client/copy-text.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
-import { LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { createRowReader, LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { saveSetting } from "#foundation/client/settings.ts";
 import { type Clip, clipTable, MAX_CLIP_LENGTH } from "../define.ts";
 import { ClipDayBlock } from "./ClipDayBlock.tsx";
 import { ClipPage } from "./ClipPage.tsx";
@@ -31,15 +34,21 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-const open = () =>
+const open = (address = "/clip") =>
   render(
     <LocalDbContext value={db}>
-      <ClipPage />
+      <MemoryRouter initialEntries={[address]}>
+        <ClipPage />
+      </MemoryRouter>
     </LocalDbContext>,
   );
+const onPhone = () =>
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
 const savedTexts = async () => (await listRows(db, clipTable)).map(({ text }) => text);
 const input = () => screen.getByLabelText<HTMLTextAreaElement>("存点什么");
 const editor = () => screen.getByLabelText<HTMLTextAreaElement>("改内容");
@@ -167,16 +176,85 @@ test("复制成没成要说对；连着点，提示从最后一次算起", async
   }
 });
 
-test("删除要点两次", async () => {
-  await saveRow(db, clipTable, { text: "留着" });
-  await saveRow(db, clipTable, { text: "不要了" });
+test("删除点一下就删，原位置能撤销：撤销回来还是原来那一条、原来的位置", async () => {
+  for (const text of ["最早", "中间", "最新"]) await saveRow(db, clipTable, { text });
+  const before = await listRows(db, clipTable);
   open();
-  const item = (await screen.findByText("不要了")).closest("li") as HTMLElement;
+  const item = (await screen.findByText("中间")).closest("li") as HTMLElement;
   await userEvent.click(within(item).getByRole("button", { name: "删除" }));
-  expect(await savedTexts()).toEqual(["不要了", "留着"]);
-  await userEvent.click(within(item).getByRole("button", { name: "确认删除" }));
-  await waitFor(() => expect(screen.queryByText("不要了")).toBeNull());
-  expect(await savedTexts()).toEqual(["留着"]);
+  const shown = () => screen.getAllByRole("listitem").map((row) => row.textContent);
+  await waitFor(() => expect(shown()[1]).toBe("已删除「中间」撤销"));
+  expect(await savedTexts()).toEqual(["最新", "最早"]);
+  await click("撤销");
+  await waitFor(() => expect(shown()[1]).toContain("中间"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "撤销" })).toBeNull());
+  expect(await listRows(db, clipTable)).toMatchObject(before.map(({ id, createdAt }) => ({ id, createdAt })));
+});
+
+test("手机上回车是换行，不会把打了一半的存下去", async () => {
+  onPhone();
+  open();
+  fireEvent.change(input(), { target: { value: "第一行" } });
+  const enter = createEvent.keyDown(input(), { key: "Enter" });
+  fireEvent(input(), enter);
+  expect(enter.defaultPrevented).toBe(false);
+  expect(input().value).toBe("第一行");
+  expect(input().placeholder).not.toContain("回车");
+  expect(input().getAttribute("enterkeyhint")).toBe("enter");
+  expect(await savedTexts()).toEqual([]);
+});
+
+test("打到一半切走再回来字还在，存下以后就清掉", async () => {
+  open();
+  fireEvent.change(input(), { target: { value: "打了一半" } });
+  cleanup();
+  open();
+  expect(input().value).toBe("打了一半");
+  await click("存下");
+  await screen.findByText("打了一半");
+  cleanup();
+  open();
+  expect(input().value).toBe("");
+});
+
+test("没存进去就切走了，回来字还在", async () => {
+  breakStorage();
+  open();
+  fireEvent.change(input(), { target: { value: "重要的话" } });
+  await click("存下");
+  await screen.findByRole("alert");
+  cleanup();
+  open();
+  expect(input().value).toBe("重要的话");
+});
+
+test("存的那一下还没落盘就切走、后来没存进去：字不能跟着没了", async () => {
+  breakStorage();
+  open();
+  fireEvent.change(input(), { target: { value: "别丢" } });
+  fireEvent.click(screen.getByRole("button", { name: "存下" }));
+  cleanup();
+  open();
+  expect(input().value).toBe("别丢");
+});
+
+test("时刻按设置里的时区写，不按这台设备的", async () => {
+  await saveSetting(db, timeZoneSetting, "Pacific/Kiritimati");
+  await saveRow(db, clipTable, { text: "取用", createdAt: "2020-01-01T00:00:00.000Z" });
+  open();
+  expect(await screen.findByText("2020-01-01 14:00")).toBeTruthy();
+});
+
+test("带着搜索词和某一条打开：只列搜到的，那一条标出来、长文也展开", async () => {
+  await saveRow(db, clipTable, { id: "long", text: `${"长".repeat(500)}结尾的暗号` });
+  await saveRow(db, clipTable, { id: "other", text: "不相干" });
+  open("/clip?q=暗号#long");
+  const hit = (await screen.findByText(/结尾的暗号/)).closest("li") as HTMLElement;
+  expect(hit.id).toBe("long");
+  expect(hit.hasAttribute("data-hit")).toBe(true);
+  expect(screen.queryByText("不相干")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("搜索随手存").value).toBe("暗号");
+  expect((await searchClips(createRowReader(db), "暗号"))[0]?.to).toBe("/clip?q=%E6%9A%97%E5%8F%B7#long");
 });
 
 test("改内容：保存后变了，取消不变", async () => {
@@ -257,8 +335,7 @@ test("编辑没存进去、删除没删掉，都说出来", async () => {
   expect(editor().value).toBe("我改的");
   await click("取消");
   await click("删除");
-  await click("确认删除");
-  expect((await screen.findByRole("alert")).textContent).toContain("没删掉");
+  expect((await screen.findByRole("alert")).textContent).toContain("没删除成");
   expect(await savedTexts()).toEqual(["旧的"]);
 });
 
@@ -318,5 +395,6 @@ test("总搜索按内容和网页标题都找得到，点了知道是哪天的",
   });
   await saveRow(db, clipTable, { text: "别的" });
   const found = await searchClips({ list: (table) => listRows(db, table) }, "牛奶");
-  expect(found).toEqual([{ id: first.id, text: "牛奶测评", at: first.createdAt }]);
+  expect(found).toMatchObject([{ id: first.id, text: "牛奶测评", at: first.createdAt }]);
+  expect(found).toHaveLength(1);
 });

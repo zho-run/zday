@@ -62,8 +62,8 @@ export function StatsPage() {
       {entries && categories && (
         <>
           <p className="time-line">
-            这段时间记了 {formatDuration(total)}，占 {elapsed > 0 ? Math.round((total / elapsed) * 100) : 0}
-            %。
+            这段时间记了 {formatDuration(total)}，占这段时间的{" "}
+            {elapsed > 0 ? Math.round((total / elapsed) * 100) : 0}%。
             <br />
             <span className="ds-text-caption">
               上一期同样长的时间里记了 {formatDuration(sumMinutes(before))}。

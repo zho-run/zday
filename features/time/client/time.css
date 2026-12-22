@@ -23,8 +23,13 @@
   line-height: 1.7;
 }
 
-.time-notice {
+.time-notice,
+.time-warn {
   color: var(--color-warn);
+}
+
+.time-warn {
+  font-weight: 600;
 }
 
 .time-problem {

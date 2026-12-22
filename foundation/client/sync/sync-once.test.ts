@@ -525,3 +525,16 @@ test("App 升级后认识了新表，之前存的行也按新规则排好", asyn
   const newApp = new LocalDb({ tables: [{ ...pebbleTable, sortKey: (row) => (row as Pebble).text }], name });
   expect(texts(await listRows(newApp, pebbleTable, { from: "二", to: "二" }))).toEqual(["二"]);
 });
+
+test("同步完记一笔「取到过了」；清掉本机重取时要重新算", async () => {
+  const { a } = createTwoDevices();
+  expect(await a.db.readState("syncedOnce")).toBeUndefined();
+  a.setOffline(true);
+  await a.sync().catch(() => undefined);
+  expect(await a.db.readState("syncedOnce")).toBeUndefined();
+  a.setOffline(false);
+  await a.sync();
+  expect(await a.db.readState("syncedOnce")).toBe(true);
+  await replaceWithServer(a.db);
+  expect(await a.db.readState("syncedOnce")).toBeUndefined();
+});

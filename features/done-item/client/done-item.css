@@ -14,8 +14,7 @@
   list-style: none;
 }
 
-.done-item-row,
-.done-item-removed {
+.done-item-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);

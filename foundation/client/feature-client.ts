@@ -41,6 +41,8 @@ export interface SearchHit {
   text: string;
   /** 什么时候的；点了就去那一天。 */
   at: EditTime;
+  /** 那一天上看不到它时，改去这个地址。 */
+  to?: string;
 }
 
 /** 一个功能在网页这边交的东西。 */

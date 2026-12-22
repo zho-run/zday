@@ -208,7 +208,7 @@ test("月报正文：本月和上月按当地月份数，快到线才提醒，�
       "搜索（12 周没用过）",
       "复制（8 周只用了 3 次）",
       "想留着就去「设置」里放回来。",
-      "藏满一个月、建议删掉的：无",
+      "藏满一个月、建议删除的：无",
     ].join("\n"),
   );
   now = at("2027-01-05");
@@ -229,7 +229,7 @@ test("2 月 1 日藏的，3 月 1 日就算藏满一个月，不拖到 4 月", a
   now = at("2027-03-01");
   setUp(acted("unused", "没人要的"));
   context.writeSetting(hiddenPartsSetting, { unused: { hiddenOn: "2027-02-01", by: "report" } });
-  expect((await run())?.text).toMatch(/建议删掉的：没人要的$/);
+  expect((await run())?.text).toMatch(/建议删除的：没人要的$/);
 });
 
 test("藏满一个月、期间一次没用过的才建议删，只写进月报", async () => {
@@ -242,6 +242,6 @@ test("藏满一个月、期间一次没用过的才建议删，只写进月报",
   });
   use("used", "2026-12-20");
   const delivered = await run();
-  expect(delivered?.text).toMatch(/这次藏起来的：无\n藏满一个月、建议删掉的：没人要的$/);
+  expect(delivered?.text).toMatch(/这次藏起来的：无\n藏满一个月、建议删除的：没人要的$/);
   expect(hidden()).toEqual(["unused", "used", "fresh"]);
 });

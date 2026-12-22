@@ -18,6 +18,7 @@ import { HiddenNotice } from "./HiddenNotice.tsx";
 import { type HiddenParts, isHidden } from "./hidden-parts.ts";
 import { SearchPage } from "./SearchPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
+import { useScrollMemory } from "./scroll-memory.ts";
 
 const SETTINGS_PATH = "/settings";
 
@@ -33,8 +34,14 @@ export function Shell({
   const now = useNow();
   const settings = useLoadedSettings();
   const hidden = settings?.hidden;
-  const problem = describeSync(useSyncState()).problem;
+  const problem = describeSync(useSyncState(), settings?.timeZone ?? timeZoneSetting.fallback).problem;
   const { pathname } = useLocation();
+  const page = useRef<HTMLElement>(null);
+  const scrollToTop = useScrollMemory(page);
+  /** 再点一次当前的标签：回到顶上。 */
+  const scrollIfShown = (path: string) => () => {
+    if (pathname === path) scrollToTop();
+  };
   const isOnDay = pathname === "/" || pathname.startsWith("/day/");
   const pages = features.flatMap(({ id, pages = [] }) =>
     pages.map((page) => ({ ...page, partId: page.partId ?? id, featureId: id })),
@@ -53,7 +60,7 @@ export function Shell({
           {problem}
         </NavLink>
       )}
-      <main className="shell-page">
+      <main ref={page} className="shell-page">
         {settings && (
           <PageRoutes
             features={features}
@@ -70,15 +77,16 @@ export function Shell({
           to="/"
           className={isOnDay ? "shell-link active" : "shell-link"}
           aria-current={isOnDay ? "page" : undefined}
+          onClick={scrollIfShown("/")}
         >
           今天
         </Link>
         {navPages.map(({ path, title }) => (
-          <NavLink key={path} to={path} className="shell-link">
+          <NavLink key={path} to={path} className="shell-link" onClick={scrollIfShown(path)}>
             {title}
           </NavLink>
         ))}
-        <NavLink to={SETTINGS_PATH} className="shell-link">
+        <NavLink to={SETTINGS_PATH} className="shell-link" onClick={scrollIfShown(SETTINGS_PATH)}>
           设置
         </NavLink>
       </nav>

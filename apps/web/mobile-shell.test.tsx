@@ -110,7 +110,7 @@ test("外壳里没填服务器地址：不去连、不报错刷屏，填上就�
   sync = startSync(new LocalDb({ tables: [], name: "no-address" }));
   window.dispatchEvent(new Event("online"));
   document.dispatchEvent(new Event("visibilitychange"));
-  expect(describeSync(sync.getState()).problem).toBe("还没填服务器地址");
+  expect(describeSync(sync.getState(), "Asia/Shanghai").problem).toBe("还没填服务器地址");
   expect(fetchNothing).not.toHaveBeenCalled();
   writeConnection({ baseUrl: "https://zday.test", token: "t" });
   await vi.waitFor(() => expect(sync?.getState().phase).toBe("refused"));

@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigationType, useSearchParams } from "react-router";
 import { type Day, dayOf } from "#core/day.ts";
 import type { FeatureDefine } from "#core/feature-define.ts";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
@@ -14,6 +14,8 @@ import { type HiddenParts, isHidden } from "./hidden-parts.ts";
 /** 停手这么久才搜。 */
 const PAUSE_MS = 200;
 const HITS_PER_GROUP = 20;
+/** 超过这么久还没搜完就说一声。 */
+const SLOW_MS = 300;
 
 interface Props {
   features: readonly FeatureClient[];
@@ -25,12 +27,23 @@ interface Props {
 
 export function SearchPage({ features, defines, hidden, today, timeZone }: Props) {
   const db = useLocalDb();
-  const [text, setText] = useState("");
+  const [params, setParams] = useSearchParams();
+  const [text, setText] = useState(() => params.get("q") ?? "");
   const [isComposing, setIsComposing] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => text.trim());
+  const [isSlow, setIsSlow] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const hasRecorded = useRef(false);
-  useEffect(() => input.current?.focus(), []);
+  // 返回到这页时词还在：不再弹键盘盖住结果，也不再算搜了一次
+  const [wasFilled] = useState(() => query !== "");
+  const hasRecorded = useRef(useNavigationType() === "POP" && wasFilled);
+  useEffect(() => {
+    if (!wasFilled) input.current?.focus();
+  }, [wasFilled]);
+  // 词放进地址里，返回时才找得回来；用替换，不然每改一次词都多一步返回
+  useEffect(() => {
+    if ((params.get("q") ?? "") === query) return;
+    setParams(query ? { q: query } : {}, { replace: true });
+  }, [query, params, setParams]);
   // 输入法还在选词时，框里是拼音，不能拿去搜
   useEffect(() => {
     if (isComposing) return;
@@ -52,15 +65,25 @@ export function SearchPage({ features, defines, hidden, today, timeZone }: Props
       searched.map(async (feature) => {
         try {
           const hits = (await feature.search?.(reader, query)) ?? [];
-          return { id: feature.id, hits: hits.slice(0, HITS_PER_GROUP), hasFailed: false };
+          const more = Math.max(0, hits.length - HITS_PER_GROUP);
+          return { id: feature.id, hits: hits.slice(0, HITS_PER_GROUP), more, hasFailed: false };
         } catch (error) {
           console.error(`${feature.id} 没搜成：`, error);
-          return { id: feature.id, hits: [], hasFailed: true };
+          return { id: feature.id, hits: [], more: 0, hasFailed: true };
         }
       }),
     );
     return { query, groups: groups.filter(({ hits, hasFailed }) => hits.length > 0 || hasFailed) };
   }, [db, query, features, hidden]);
+
+  const isWaiting = query !== "" && found?.query !== query;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 换了词要重新计时
+  useEffect(() => {
+    setIsSlow(false);
+    if (!isWaiting) return;
+    const timer = setTimeout(() => setIsSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [isWaiting, query]);
 
   return (
     <div className="search">
@@ -82,10 +105,15 @@ export function SearchPage({ features, defines, hidden, today, timeZone }: Props
           event.currentTarget.blur();
         }}
       />
+      {isWaiting && isSlow && (
+        <p className="ds-text-caption" role="status">
+          正在搜…
+        </p>
+      )}
       {found && found.query !== "" && found.query === query && found.groups.length === 0 && (
         <p className="ds-text-caption">没有找到。</p>
       )}
-      {found?.groups.map(({ id, hits, hasFailed }) => (
+      {found?.groups.map(({ id, hits, more, hasFailed }) => (
         <section key={id}>
           <h2 className="ds-text-h2">{defines.find((define) => define.id === id)?.name ?? id}</h2>
           {hasFailed && (
@@ -98,7 +126,8 @@ export function SearchPage({ features, defines, hidden, today, timeZone }: Props
               const day = dayOf(hit.at, timeZone);
               return (
                 <li key={hit.id}>
-                  <Link className="search-hit" to={dayPath(day, today)}>
+                  {/* 井号后面是那一条的编号：打开后滚到它、标出来 */}
+                  <Link className="search-hit" to={hit.to ?? `${dayPath(day, today)}#${hit.id}`}>
                     <span className="search-text">{hit.text}</span>
                     <span className="ds-text-caption search-day">{dayLabel(day, today)}</span>
                   </Link>
@@ -106,6 +135,7 @@ export function SearchPage({ features, defines, hidden, today, timeZone }: Props
               );
             })}
           </ul>
+          {more > 0 && <p className="ds-text-caption">还有 {more} 条，把词写长一点</p>}
         </section>
       ))}
     </div>

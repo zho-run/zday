@@ -29,6 +29,8 @@ export interface SyncState {
    */
   phase: "idle" | "syncing" | "offline" | "failed" | StoppedPhase;
   failure: string | null;
+  /** 排查用的原话，只在 failed 时看，摆在设置页的小字里。 */
+  detail?: string;
   waiting: number;
   blocked: number;
   lastSyncedAt: string | null;
@@ -116,7 +118,11 @@ export function startSync(db: LocalDb): RunningSync {
         return { ok: false };
       }
       console.error("同步出错：", error);
-      setState({ phase: "failed", failure: describeFailure(error) });
+      setState({
+        phase: "failed",
+        failure: describeFailure(error),
+        detail: error instanceof Error ? error.message : String(error),
+      });
       return { ok: false, retryAfterMs: error instanceof ServerFailedError ? error.retryAfterMs : undefined };
     }
   };
@@ -191,11 +197,16 @@ export function startSync(db: LocalDb): RunningSync {
 }
 
 function describeFailure(error: unknown): string {
-  if (error instanceof ServerFailedError) return error.message;
-  if (error instanceof BadReplyError || error instanceof ZodError) {
-    return "服务器的回应看不懂，可能两边版本差得太多";
+  if (error instanceof ServerFailedError) {
+    // 404 多半是地址填错了，下一步跟服务器坏了不一样
+    return error.status === 404
+      ? "这个地址上没有找到服务，去设置里看看服务器地址"
+      : "服务器出了点问题，一直这样就去看看服务器";
   }
-  return "本机的数据读写不了，可能是空间满了";
+  if (error instanceof BadReplyError || error instanceof ZodError) {
+    return "服务器的回应看不懂，把服务器和这台设备都更新到新版";
+  }
+  return "本机的数据读写不了，可能是空间满了，腾点地方再打开";
 }
 
 export const RunningSyncContext = createContext<RunningSync | null>(null);

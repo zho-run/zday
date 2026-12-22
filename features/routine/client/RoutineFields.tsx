@@ -188,7 +188,7 @@ export function RoutineFields({
             <button
               type="button"
               className="ds-btn"
-              aria-label={`删掉第 ${index + 1} 步`}
+              aria-label={`删除第 ${index + 1} 步`}
               onClick={() => onChange({ steps: steps.filter((other) => other.id !== step.id) })}
             >
               ×

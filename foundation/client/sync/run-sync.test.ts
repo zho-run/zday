@@ -241,14 +241,18 @@ test("刚断过网：通道重新连上就立刻去拉，不等退避；普通�
 });
 
 test.each([
-  ["地址填错，服务器回 404", () => new Response("没有", { status: 404 }), /404/],
-  ["回来的格式不对", () => Response.json({ ok: true }), /看不懂/],
-])("%s：说清楚是什么，不说成连不上", async (_, reply, detail) => {
+  ["地址填错，服务器回 404", () => new Response("没有", { status: 404 }), /地址/, /404/],
+  ["回来的格式不对", () => Response.json({ ok: true }), /看不懂/, /./],
+])("%s：说清楚是什么，不说成连不上", async (_, reply, failure, detail) => {
   fetchApp.mockImplementation(async () => reply());
   await saveRow(db, pebbleTable, { text: "一" });
   sync = startSync(db);
   await vi.waitFor(() => expect(sync?.getState().phase).toBe("failed"));
-  expect(sync.getState()).toMatchObject({ waiting: 1, failure: expect.stringMatching(detail) });
+  expect(sync.getState()).toMatchObject({
+    waiting: 1,
+    failure: expect.stringMatching(failure),
+    detail: expect.stringMatching(detail),
+  });
 });
 
 test("本机写不进去：也说清楚，不说成连不上", async () => {

@@ -1,7 +1,9 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
+import { useTimeZone } from "#foundation/client/clock.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { useRunningSync, useSyncState } from "#foundation/client/sync/run-sync.ts";
-import { discardBlocked } from "#foundation/client/sync/sync-once.ts";
+import { countReplaceable, discardBlocked } from "#foundation/client/sync/sync-once.ts";
 import { describeSync } from "../describe-sync.ts";
 import { Problem } from "./Problem.tsx";
 
@@ -11,6 +13,9 @@ export function SyncCard() {
   const state = useSyncState();
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasDiscardFailed, setHasDiscardFailed] = useState(false);
+  const [isReplacing, setIsReplacing] = useState(false);
+  const rowCount = useLiveQuery(() => countReplaceable(db), [db]);
+  const timeZone = useTimeZone();
   const [realigning, setRealigning] = useState<"no" | "running" | "done" | "failed">("no");
   const align = async (start: () => Promise<void>) => {
     setRealigning("running");
@@ -39,7 +44,8 @@ export function SyncCard() {
   return (
     <section className="ds-card settings-card">
       <h2 className="ds-text-h2">同步</h2>
-      <p className="settings-status">{describeSync(state).status}</p>
+      <p className="settings-status">{describeSync(state, timeZone).status}</p>
+      {state.phase === "failed" && state.detail && <p className="ds-text-caption">详情：{state.detail}</p>}
       {state.blocked > 0 && (
         <>
           <p className="settings-status">
@@ -66,13 +72,33 @@ export function SyncCard() {
           <button type="button" className="ds-btn" onClick={() => void align(sync.realign)}>
             把这台的也传上去
           </button>
-          <button
-            type="button"
-            className="ds-btn ds-btn--danger"
-            onClick={() => void align(sync.takeServerData)}
-          >
-            用服务器上的，清掉这台的
-          </button>
+          {isReplacing ? (
+            <>
+              {/* 「取消」占住原来按钮的位置：手快连点两下只会退回去 */}
+              <button type="button" className="ds-btn" onClick={() => setIsReplacing(false)}>
+                取消
+              </button>
+              <p className="settings-problem">
+                这台设备上已经传过的 {rowCount ?? "…"} 条会清掉，服务器上没有的就找不回来了。
+                {state.waiting + state.blocked > 0 && "还没传上去的会留着。"}
+              </p>
+              <button
+                type="button"
+                className="ds-btn ds-btn--danger"
+                disabled={rowCount === undefined}
+                onClick={() => {
+                  setIsReplacing(false);
+                  void align(sync.takeServerData);
+                }}
+              >
+                确认清掉
+              </button>
+            </>
+          ) : (
+            <button type="button" className="ds-btn ds-btn--danger" onClick={() => setIsReplacing(true)}>
+              用服务器上的，清掉这台的
+            </button>
+          )}
         </>
       )}
       {state.phase === "behind" && (

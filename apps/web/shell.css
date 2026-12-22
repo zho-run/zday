@@ -260,6 +260,31 @@ body {
   display: block;
 }
 
+/* 从搜索点进来的那一条。加在哪个功能的行上都行，所以放在这里 */
+[data-hit] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  background: var(--color-accent-soft);
+  scroll-margin-top: var(--space-8);
+}
+
+.hidden-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.hidden-line p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.hidden-line-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 /* 老办法复制时用一下的输入框：要在页面里才选得中，但不能让页面跳动 */
 .copy-holder {
   position: fixed;
@@ -272,5 +297,14 @@ body {
   .ds-btn,
   .ds-input {
     min-height: 44px;
+  }
+
+  .day-step {
+    min-width: 44px;
+  }
+
+  /* 左箭头的热区伸进页面留白里，375 宽上日期和右边两个按钮才排得成一行 */
+  .day-switch {
+    margin-left: calc(-1 * var(--space-3));
   }
 }

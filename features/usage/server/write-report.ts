@@ -33,7 +33,7 @@ export async function writeReport(
     ...(advice.length > 0 ? ["", ...advice] : []),
     "",
     ...(await describeHidden(context, counted, today)),
-    `藏满一个月、建议删掉的：${(await listDroppable(context, counted, today)).join("、") || "无"}`,
+    `藏满一个月、建议删除的：${(await listDroppable(context, counted, today)).join("、") || "无"}`,
   ].join("\n");
 }
 

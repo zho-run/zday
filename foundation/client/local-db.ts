@@ -41,6 +41,8 @@ export interface LocalStateValues {
   deviceId: string;
   /** 上次报使用次数的时刻。 */
   usesSentAt: EditTime;
+  /** 完整取到过一遍服务器上的记录。没有它时，本机是空的不代表服务器上也是空的。 */
+  syncedOnce: true;
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
 }
