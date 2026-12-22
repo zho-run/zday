@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { type LedgerNotice, ledgerNoticeSchema } from "#core/sync-protocol.ts";
 import { onConnectionChange, readConnection } from "../connection.ts";
 import type { LocalDb } from "../local-db.ts";
+import { shellKind } from "../shell-kind.ts";
 import { createServerRequests, RefusedError, ServerFailedError, UnreachableError } from "./request.ts";
 import { createSyncSchedule, type RunCause, type RunResult } from "./schedule.ts";
 import { createLedgerStream } from "./stream.ts";
@@ -12,9 +13,10 @@ import { BadReplyError, countOutbox, LedgerBehindError, type SyncRequest, syncOn
 export interface SyncState {
   /**
    * offline：没连上；failed：连上了但没同步成，原因在 failure。这两种会自己再试。
-   * refused：令牌不对；behind：服务器的账本比本机读过的还短。这两种停下等人。
+   * refused：令牌不对；behind：服务器的账本比本机读过的还短；unconfigured：外壳里还没填服务器地址。
+   * 这三种停下等人。
    */
-  phase: "idle" | "syncing" | "offline" | "failed" | "refused" | "behind";
+  phase: "idle" | "syncing" | "offline" | "failed" | "refused" | "behind" | "unconfigured";
   failure: string | null;
   waiting: number;
   blocked: number;
@@ -103,7 +105,7 @@ export function startSync(db: LocalDb): RunningSync {
     }
   };
 
-  const waitForPerson = (phase: "refused" | "behind"): RunResult => {
+  const waitForPerson = (phase: "refused" | "behind" | "unconfigured"): RunResult => {
     schedule.setRun(null);
     stream.stop();
     setState({ phase });
@@ -116,7 +118,13 @@ export function startSync(db: LocalDb): RunningSync {
     schedule.requestSync("resume");
   };
   const restart = () => {
-    requests = createServerRequests(readConnection());
+    const connection = readConnection();
+    requests = createServerRequests(connection);
+    // 外壳里的页面不是从服务器上打开的，没填地址就无处可连，一直试只会一直报错
+    if (connection.baseUrl === "" && shellKind() !== "web") {
+      waitForPerson("unconfigured");
+      return;
+    }
     schedule.setRun(run);
     reconnect();
   };
@@ -126,7 +134,7 @@ export function startSync(db: LocalDb): RunningSync {
     if (counts.waiting > 0) schedule.notifyWrite();
   });
 
-  const isStopped = () => state.phase === "refused" || state.phase === "behind";
+  const isStopped = () => ["refused", "behind", "unconfigured"].includes(state.phase);
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") schedule.flushNow();
     else onBack();

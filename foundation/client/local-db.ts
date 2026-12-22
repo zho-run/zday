@@ -38,6 +38,28 @@ export interface LocalStateValues {
   sortRules: Record<string, string>;
 }
 
+/** 本机库这么久没回话就当打不开：iPhone 上偶尔请求发出去就再没下文，不报错页面会一直空着。 */
+export const DB_TIMEOUT_MS = 8_000;
+
+export function failIfTooSlow<Result>(work: PromiseLike<Result>): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("本机的数据库一直没打开")), DB_TIMEOUT_MS);
+    work.then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** 打开本机库；打不开或一直没下文都抛错。 */
+export const openLocalDb = (db: LocalDb) => failIfTooSlow(db.open());
+
 export interface LocalDbOptions {
   tables: readonly SyncTable[];
   features?: readonly FeatureClient[];

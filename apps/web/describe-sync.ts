@@ -12,6 +12,8 @@ export function describeSync({ phase, failure, waiting, blocked, lastSyncedAt }:
   switch (phase) {
     case "refused":
       return { status: "服务器不认这个令牌", problem: "服务器不认这个令牌，去设置里改" };
+    case "unconfigured":
+      return { status: `还没填服务器地址${waitingText}`, problem: "还没填服务器地址" };
     case "behind":
       return {
         status: "服务器的记录比这台设备少，可能刚从旧备份恢复，同步已停下",
