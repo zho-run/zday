@@ -27,6 +27,7 @@
     "check:vocabulary": "node scripts/check-vocabulary.mjs",
     "check:cards": "node scripts/check-feature-cards.mjs",
     "check:wait": "node scripts/check-no-real-wait.mjs",
+    "check:drill": "node scripts/drill.mjs",
     "check:roadmap": "python scripts/docs_snap.py && python scripts/check_roadmap.py docs_local",
     "test": "vitest run",
     "gate": "node scripts/gate.mjs"

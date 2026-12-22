@@ -312,6 +312,21 @@ test("拉取途中点了放弃：重新从头拉，一条不少", async () => {
   expect(texts(await a.list(pebbleTable)).sort()).toEqual(["好的", "别处的"].sort());
 });
 
+test.each([
+  ["推", "/api/sync/push"],
+  ["拉", "/api/sync/pull"],
+])("%s的时候回来的东西不成样子：报错，本机不动", async (_, broken) => {
+  const { a, b } = createTwoDevices();
+  await b.save(pebbleTable, { text: "别处的" });
+  await b.sync();
+  await a.save(pebbleTable, { text: "这台的" });
+  const before = [await a.db.rows.toArray(), await a.db.outbox.toArray()];
+  if (broken === "/api/sync/pull") before[1] = [];
+  a.onReply((path, reply) => (path === broken ? { ...(reply as object), latestSeq: "9" } : undefined));
+  await expect(a.sync()).rejects.toThrow();
+  expect([await a.db.rows.toArray(), await a.db.outbox.toArray()]).toEqual(before);
+});
+
 test("攒了很多长文：分几批传，每批不超过约一百万字", async () => {
   const { a } = createTwoDevices();
   for (const text of ["一", "二", "三"]) await a.save(pebbleTable, { text, note: "长".repeat(600_000) });

@@ -44,8 +44,7 @@ const TOY_SERVERS = [pebbleServer, spanServer];
 let openedCount = 0;
 
 /** 两台设备加一个服务器，全在内存里，请求走一遍 JSON，和真的一样只能传得过去的东西。 */
-export function createTwoDevices(options: { tables?: readonly SyncTable[] } = {}): TwoDevices {
-  const clientTables = options.tables ?? TOY_TABLES;
+export function createTwoDevices(options: { tablesOfB?: readonly SyncTable[] } = {}): TwoDevices {
   let clock = Date.parse("2026-12-22T08:00:00.000Z");
   let serverDb = openDatabase(":memory:");
   let store = createRowStore(serverDb, TOY_TABLES, TOY_SERVERS);
@@ -58,10 +57,10 @@ export function createTwoDevices(options: { tables?: readonly SyncTable[] } = {}
     return store.pull(since, limit, now);
   };
 
-  const createDevice = (): Device => {
+  const createDevice = (tables: readonly SyncTable[]): Device => {
     openedCount += 1;
     const db = new LocalDb({
-      tables: clientTables,
+      tables,
       features: [spanClient],
       name: `two-devices-${openedCount}`,
     });
@@ -100,8 +99,8 @@ export function createTwoDevices(options: { tables?: readonly SyncTable[] } = {}
   };
 
   return {
-    a: createDevice(),
-    b: createDevice(),
+    a: createDevice(TOY_TABLES),
+    b: createDevice(options.tablesOfB ?? TOY_TABLES),
     server: () => store,
     serverDb: () => serverDb,
     restartServer: ({ tables = TOY_TABLES, newLedger = false } = {}) => {
