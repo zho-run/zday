@@ -6,6 +6,93 @@
     <title>zday</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- React 的调度器在自己加载时就把 setImmediate 取走，之后换什么它都不看，所以这段必须是普通脚本、
+         排在模块脚本前面。没有它 React 会自建一条 MessageChannel：iPhone 在后台回收网络进程时会把它永久
+         弄哑，回来后弹层点得开、页面却切不动。这里只管怎么投递，什么时候换通道在
+         foundation/client/recovery/scheduler-channel.ts，挂出去的对象两头要对上。 -->
+    <script id="zday-scheduler-channel">
+      (() => {
+        try {
+          if (typeof window.setImmediate === "function" || typeof window.MessageChannel !== "function") return;
+          const queue = [];
+          let lastId = 0;
+          let port1 = null;
+          let port2 = null;
+          const channel = { onSchedule: null, onDeliver: null };
+          const rethrow = (error) =>
+            window.setTimeout(() => {
+              throw error;
+            });
+          // 只做这一刻已经排着的几项：做的途中新排进来的等它自己那一声，否则 React 让出主线程就白让了
+          const run = () => {
+            for (let left = queue.length; left > 0; left -= 1) {
+              const item = queue.shift();
+              if (!item || item.cancelled) continue;
+              try {
+                item.callback(...item.args);
+              } catch (error) {
+                rethrow(error);
+              }
+            }
+          };
+          const wake = () => {
+            try {
+              channel.onDeliver?.();
+            } catch (error) {
+              rethrow(error);
+            }
+            run();
+          };
+          const post = () => {
+            try {
+              port2.postMessage(null);
+            } catch {
+              // 端口已经关了：东西还排着，等换通道
+            }
+          };
+          const open = () => {
+            const next = new window.MessageChannel();
+            next.port1.onmessage = wake;
+            const old = [port1, port2];
+            port1 = next.port1;
+            port2 = next.port2;
+            for (const port of old) {
+              try {
+                port?.close();
+              } catch {
+                // 被系统清掉的端口，关它可能报错
+              }
+            }
+          };
+          open();
+          channel.rotate = () => {
+            open();
+            if (queue.length > 0) post();
+          };
+          channel.drain = run;
+          channel.queued = () => queue.length;
+          channel.portDead = () => port1.onmessage === null;
+          window.setImmediate = (callback, ...args) => {
+            lastId += 1;
+            queue.push({ id: lastId, callback, args, cancelled: false });
+            post();
+            try {
+              channel.onSchedule?.();
+            } catch (error) {
+              rethrow(error);
+            }
+            return lastId;
+          };
+          window.clearImmediate = (id) => {
+            const item = queue.find((each) => each.id === id);
+            if (item) item.cancelled = true;
+          };
+          window.zdaySchedulerChannel = channel;
+        } catch {
+          // 装不上就当没装，React 走它自己的路
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

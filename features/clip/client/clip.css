@@ -52,6 +52,17 @@
   list-style: none;
 }
 
+.clip-day {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.clip-day > .clip-list {
+  align-self: stretch;
+}
+
 .clip-item {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import type { Day } from "#core/day.ts";
+import { isConnectionLost } from "#foundation/client/recovery/local-db-recovery.ts";
 
 interface Props {
   /** 换了一天就再试一次。 */
@@ -8,23 +9,25 @@ interface Props {
 }
 interface State {
   day: Day | undefined;
-  hasFailed: boolean;
+  failure: { error: unknown } | null;
 }
 
-/** 一块画不出来只坏这一块。 */
+/** 一块画不出来只坏这一块。本机库掉线的往外交，由 CrashScreen 重开一次救回来。 */
 export class BlockBoundary extends Component<Props, State> {
-  override state: State = { day: this.props.day, hasFailed: false };
+  override state: State = { day: this.props.day, failure: null };
 
   static getDerivedStateFromProps({ day }: Props, state: State): State | null {
-    return day === state.day ? null : { day, hasFailed: false };
+    return day === state.day ? null : { day, failure: null };
   }
 
-  static getDerivedStateFromError() {
-    return { hasFailed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failure: { error } };
   }
 
   override render() {
-    if (!this.state.hasFailed) return this.props.children;
+    const { failure } = this.state;
+    if (!failure) return this.props.children;
+    if (isConnectionLost(failure.error)) throw failure.error;
     return (
       <p role="alert" className="block-problem">
         这一块打不开了

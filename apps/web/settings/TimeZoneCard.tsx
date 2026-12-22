@@ -5,7 +5,8 @@ import { useLocalDb } from "#foundation/client/rows.ts";
 import { saveSetting } from "#foundation/client/settings.ts";
 import { Problem } from "./Problem.tsx";
 
-const ZONES = Intl.supportedValuesOf("timeZone");
+/** 太旧的安卓浏览器内核没有这个函数，不能让整个应用跟着打不开；那时只列现在用的。 */
+const ZONES = (Intl.supportedValuesOf as typeof Intl.supportedValuesOf | undefined)?.("timeZone") ?? [];
 
 export function TimeZoneCard() {
   const db = useLocalDb();

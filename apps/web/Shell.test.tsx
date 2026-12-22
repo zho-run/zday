@@ -37,6 +37,8 @@ const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}
     getState: () => full,
     subscribe: () => () => undefined,
     restart: () => undefined,
+    realign: async () => undefined,
+    takeServerData: async () => undefined,
     stop: () => undefined,
   };
   render(

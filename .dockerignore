@@ -1,0 +1,21 @@
+.git
+**/node_modules
+**/dist
+**/target
+**/*.tsbuildinfo
+**/*.log
+
+# 数据与密钥绝不进镜像
+data
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/.env
+**/.env.*
+
+.claude
+.dispatch
+.worktrees
+docs_local
+apps/mobile/ios

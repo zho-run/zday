@@ -36,6 +36,27 @@ body {
 .shell-page {
   flex: 1;
   padding: var(--space-4) 0;
+
+  /* 键盘弹出时底下留出它那么高，被挡住的框才滚得上来 */
+  padding-bottom: calc(var(--space-4) + var(--keyboard-height, 0px));
+}
+
+/*
+ * 手机外壳里整页不滚，只有中间那一段滚：iPhone 外壳锁掉了外层滚动（不锁的话键盘一弹整页被顶飞），
+ * 整页滚就滚不动了。
+ */
+:root[data-shell] .shell {
+  height: 100dvh;
+}
+
+:root[data-shell] .shell-page {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 安卓外壳的原生层已经让过状态栏，这里再让就是双倍空白 */
+:root[data-shell="android"] .shell {
+  padding-top: 0;
 }
 
 .shell-nav {

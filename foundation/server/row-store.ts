@@ -206,6 +206,7 @@ export function createRowStore(
     const now = at.toISOString();
     const answer = (settled: readonly PushOutcome[], appliedCount: number): PushResponse => ({
       ledgerId: ledger.ledgerId,
+      formerLedgerIds: ledger.formerLedgerIds,
       serverTime: now,
       latestSeq: ledger.latestSeq(),
       appliedCount,
@@ -249,7 +250,9 @@ export function createRowStore(
       nextSince = seq;
     }
     if (!hasMore) nextSince = latestSeq;
-    return { ledgerId: ledger.ledgerId, serverTime: now.toISOString(), latestSeq, hasMore, nextSince, rows };
+    const { ledgerId, formerLedgerIds } = ledger;
+    const serverTime = now.toISOString();
+    return { ledgerId, formerLedgerIds, serverTime, latestSeq, hasMore, nextSince, rows };
   });
 
   const writeServerFields = db.transaction((table: string, id: string, fields: Record<string, unknown>) => {

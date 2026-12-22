@@ -1,5 +1,6 @@
 import type { Connection } from "../connection.ts";
-import type { SyncRequest } from "./sync-once.ts";
+import { shellKind } from "../shell-kind.ts";
+import { fetchOnTwoLanes } from "./two-lanes.ts";
 
 /** 半死的网络会让请求一直挂着，后面的同步全堵住。 */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -24,24 +25,29 @@ export class UnreachableError extends Error {
 
 /** 连上了，但服务器回了错误码。也会再试，不过要让人看到码：地址填错、服务器出错，看网络是看不出来的。 */
 export class ServerFailedError extends Error {
+  readonly status: number;
   readonly retryAfterMs: number | undefined;
   constructor(response: Response) {
     super(`服务器回了 ${response.status}`);
     this.name = "ServerFailedError";
+    this.status = response.status;
     this.retryAfterMs = readRetryAfter(response);
   }
 }
 
 export interface ServerRequests {
-  request: SyncRequest;
+  /** POST 一个接口。同步那两个接口也走它。 */
+  request(path: string, body: unknown): Promise<unknown>;
+  /** 读一个接口（GET）。 */
+  read(path: string): Promise<unknown>;
   openStream(signal: AbortSignal): Promise<Response>;
 }
 
 export function createServerRequests({ baseUrl, token }: Connection): ServerRequests {
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-  const send = async (path: string, init: RequestInit): Promise<Response> => {
-    const response = await fetch(`${baseUrl}${path}`, init).catch((error: unknown) => {
+  const checkReply = async (reply: Promise<Response>): Promise<Response> => {
+    const response = await reply.catch((error: unknown) => {
       throw new UnreachableError(`连不上服务器：${String(error)}`);
     });
     if (response.status === 401) throw new RefusedError();
@@ -49,20 +55,29 @@ export function createServerRequests({ baseUrl, token }: Connection): ServerRequ
     return response;
   };
 
+  const readReply = async (reply: Promise<Response>): Promise<unknown> => {
+    const response = await checkReply(reply);
+    return response.json().catch(() => {
+      // 酒店、机场的登录页会拿网页冒充回应；收到一半断了也走这里
+      throw new UnreachableError("回来的不是数据");
+    });
+  };
+
   return {
-    request: async (path, body) => {
-      const response = await send(path, {
+    request: (path, body) => {
+      const post = {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      return response.json().catch(() => {
-        // 酒店、机场的登录页会拿网页冒充回应；收到一半断了也走这里
-        throw new UnreachableError("回来的不是数据");
-      });
+      };
+      const url = `${baseUrl}${path}`;
+      return readReply(shellKind() === "android" ? fetchOnTwoLanes(url, post) : fetch(url, post));
     },
-    openStream: (signal) => send("/api/sync/stream", { headers, signal }),
+    read: (path) =>
+      readReply(fetch(`${baseUrl}${path}`, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })),
+    // 实时通道只走网页这条：原生那条收不了一直不结束的回应
+    openStream: (signal) => checkReply(fetch(`${baseUrl}/api/sync/stream`, { headers, signal })),
   };
 }
 

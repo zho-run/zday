@@ -6,6 +6,7 @@ import { type HiddenParts, isHidden } from "./hidden-parts.ts";
 import { ConnectionCard } from "./settings/ConnectionCard.tsx";
 import { ExportCard } from "./settings/ExportCard.tsx";
 import { FeaturesCard } from "./settings/FeaturesCard.tsx";
+import { ServerCard } from "./settings/ServerCard.tsx";
 import { SyncCard } from "./settings/SyncCard.tsx";
 import { TimeZoneCard } from "./settings/TimeZoneCard.tsx";
 
@@ -33,6 +34,7 @@ export function SettingsPage({ features, defines, hidden, today }: Props) {
       <FeaturesCard defines={defines} hidden={hidden} today={today} />
       <TimeZoneCard />
       <ExportCard today={today} />
+      <ServerCard />
     </div>
   );
 }

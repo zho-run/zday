@@ -6,6 +6,7 @@ import type { FeatureDefine } from "#core/feature-define.ts";
 import { hiddenPartsSetting, timeZoneSetting } from "#core/settings.ts";
 import { useNow } from "#foundation/client/clock.ts";
 import type { FeatureClient, FeaturePage } from "#foundation/client/feature-client.ts";
+import { openLocalDb } from "#foundation/client/local-db.ts";
 import { recordUse } from "#foundation/client/record-use.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { readSetting } from "#foundation/client/settings.ts";
@@ -177,7 +178,7 @@ function useOpenedDb() {
   const db = useLocalDb();
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   useEffect(() => {
-    db.open().catch((error: unknown) => setFailure({ error }));
+    openLocalDb(db).catch((error: unknown) => setFailure({ error }));
   }, [db]);
   if (failure) throw failure.error;
 }
