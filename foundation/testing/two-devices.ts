@@ -35,6 +35,8 @@ export interface TwoDevices {
   serverDb(): Database;
   /** 换一套表重启；newLedger 表示换了一个全新的库。 */
   restartServer(options?: { tables?: readonly SyncTable[]; newLedger?: boolean }): void;
+  /** 服务器此刻的钟。 */
+  now(): Date;
   /** 时间只在这里走，测试里不真的等。 */
   elapse(ms: number): void;
 }
@@ -107,6 +109,7 @@ export function createTwoDevices(options: { tablesOfB?: readonly SyncTable[] } =
       if (newLedger) serverDb = openDatabase(":memory:");
       store = createRowStore(serverDb, tables, TOY_SERVERS);
     },
+    now: () => new Date(clock),
     elapse: (ms) => {
       clock += ms;
     },

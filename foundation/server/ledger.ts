@@ -32,6 +32,24 @@ export const FOUNDATION_STEPS: readonly string[] = [
   );
   CREATE INDEX push_receipts_by_time ON push_receipts (created_at);
   `,
+  `
+  CREATE TABLE settings (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    value TEXT
+  );
+  CREATE TABLE usage_days (
+    day TEXT NOT NULL,
+    part TEXT NOT NULL,
+    action TEXT NOT NULL,
+    device TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, part, action, device)
+  );
+  CREATE TABLE usage_batches (batch_id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
+  CREATE TABLE job_runs (name TEXT PRIMARY KEY, last_run_at TEXT NOT NULL);
+  `,
 ];
 
 export interface LedgerEntry {

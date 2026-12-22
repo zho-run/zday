@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import SqliteDatabase from "better-sqlite3";
-import { clampEditTime, type EditTime, isLaterEdit } from "#core/edit-time.ts";
+import { clampEditTime, type EditTime, isLaterEdit, nextEditTime } from "#core/edit-time.ts";
+import { settingTable } from "#core/settings.ts";
 import type {
   PullResponse,
   PushChange,
@@ -9,7 +11,7 @@ import type {
   PushResponse,
   ServerRow,
 } from "#core/sync-protocol.ts";
-import type { SyncRow, SyncTable } from "#core/sync-table.ts";
+import { pickRange, type RowRange, type SyncRow, type SyncTable } from "#core/sync-table.ts";
 import { type Database, migrate } from "./database.ts";
 import type { FeatureServer, ServerTidy, ServerTidyContext } from "./feature-server.ts";
 import { FOUNDATION_STEPS, openLedger } from "./ledger.ts";
@@ -28,6 +30,12 @@ export interface RowStore {
   latestSeq(): number;
   push(request: PushRequest, now: Date): PushResponse;
   pull(since: number, limit: number, now: Date): PullResponse;
+  /** 新的在前。取法和网页端的 listRows 一样。 */
+  list<Row extends SyncRow>(table: SyncTable<Row>, range?: RowRange): Row[];
+  /** 这个编号现在有没有行；删过的说 deleted，从没有过说 never。 */
+  stateOf(table: string, id: string): "present" | "deleted" | "never";
+  /** 服务器这边存一行，算一次编辑：设备会收到，也会照编辑时刻比先后。内容不合规就报错。 */
+  save<Row extends SyncRow>(table: SyncTable<Row>, fields: Partial<Row> & { id: string }, now: Date): Row;
   /** 服务器自己补的字段（如网页标题）。不动 updatedAt，否则会压掉别的设备还没传上来的编辑。 */
   writeServerFields(table: string, id: string, fields: Record<string, unknown>): void;
   /** 账本每次往前走就叫一声（落库之后）。返回值用来取消。 */
@@ -45,7 +53,14 @@ export function createRowStore(
   for (const feature of features) migrate(db, feature.id, feature.migrations);
 
   const ledger = openLedger(db);
-  const accessByTable = new Map(tables.map((table) => [table.name, openTableAccess(db, table)]));
+  const accessByTable = new Map(
+    [settingTable as SyncTable, ...tables].map((table) => [table.name, openTableAccess(db, table)]),
+  );
+  const needAccess = (table: string): TableAccess => {
+    const access = accessByTable.get(table);
+    if (!access) throw new Error(`没有这张同步表：${table}`);
+    return access;
+  };
 
   const tidyByTable = new Map<string, ServerTidy>(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
 
@@ -238,8 +253,7 @@ export function createRowStore(
   });
 
   const writeServerFields = db.transaction((table: string, id: string, fields: Record<string, unknown>) => {
-    const access = accessByTable.get(table);
-    if (!access) throw new Error(`没有这张同步表：${table}`);
+    const access = needAccess(table);
     const notAllowed = Object.keys(fields).filter((field) => !access.table.serverOnly.includes(field));
     if (notAllowed.length > 0) throw new Error(`这些字段不归服务器写：${table}.${notAllowed.join("、")}`);
     const row = access.read(id);
@@ -264,6 +278,30 @@ export function createRowStore(
     latestSeq: ledger.latestSeq,
     push: (request, now) => tellIfAdvanced(() => push.immediate(request, now)),
     pull,
+    list: <Row extends SyncRow>(table: SyncTable<Row>, range: RowRange = {}) =>
+      pickRange(table, needAccess(table.name).find("1 = 1") as Row[], range),
+    stateOf: (table, id) => {
+      const found = readServerRow(needAccess(table), id);
+      if (found === null) return "never";
+      return found.row === null ? "deleted" : "present";
+    },
+    save: <Row extends SyncRow>(table: SyncTable<Row>, fields: Partial<Row> & { id: string }, now: Date) => {
+      const access = needAccess(table.name);
+      const editedAt = nextEditTime(now, readServerRow(access, fields.id)?.editedAt ?? null);
+      const { outcomes } = tellIfAdvanced(() =>
+        push.immediate(
+          {
+            requestId: randomUUID(),
+            changes: [
+              { action: "upsert", table: table.name, id: fields.id, editedAt, fields: { ...fields } },
+            ],
+          },
+          new Date(editedAt),
+        ),
+      );
+      if (outcomes[0]?.result !== "applied") throw new Error(`存不进 ${table.name}：内容不合规`);
+      return access.read(fields.id) as Row;
+    },
     writeServerFields: (table, id, fields) =>
       tellIfAdvanced(() => writeServerFields.immediate(table, id, fields)),
     onAdvance: (listener) => {

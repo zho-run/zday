@@ -4,5 +4,5 @@ import { ClipPage } from "./ClipPage.tsx";
 
 export const clipClient: FeatureClient = {
   id: "clip",
-  page: { path: "/clip", title: clipDefine.name, inNav: true, Component: ClipPage },
+  pages: [{ path: "/clip", title: clipDefine.name, inNav: true, Component: ClipPage }],
 };

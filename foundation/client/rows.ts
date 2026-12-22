@@ -2,9 +2,8 @@ import { Dexie } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, useContext } from "react";
 import { type EditTime, nextEditTime } from "#core/edit-time.ts";
-import type { SyncRow, SyncTable } from "#core/sync-table.ts";
-import type { RowRange } from "./feature-client.ts";
-import type { LocalDb } from "./local-db.ts";
+import type { RowRange, RowReader, SyncRow, SyncTable } from "#core/sync-table.ts";
+import type { LocalDb, StoredRow } from "./local-db.ts";
 import { newId } from "./new-id.ts";
 
 /** 存一行：给了 id 就改那一行（只动带来的字段），没给就新建。存下就算数，之后自己会传上去。 */
@@ -68,18 +67,33 @@ async function takeEditTime(db: LocalDb, now: Date): Promise<EditTime> {
 export async function listRows<Row extends SyncRow>(
   db: LocalDb,
   table: SyncTable<Row>,
-  range: RowRange = {},
+  { from, to, withPrevious, limit }: RowRange = {},
 ): Promise<Row[]> {
-  const stored = await db.rows
-    .where("[table+sort]")
-    .between([table.name, range.from ?? Dexie.minKey], [table.name, range.to ?? Dexie.maxKey], true, true)
-    .reverse()
-    .toArray();
-  return stored.flatMap(({ row }) => {
+  const parse = ({ row }: StoredRow): Row[] => {
     const parsed = table.schema.safeParse(row);
     return parsed.success ? [parsed.data] : [];
-  });
+  };
+  const between = (low: unknown, high: unknown, includeHigh: boolean) =>
+    db.rows
+      .where("[table+sort]")
+      .between([table.name, low], [table.name, high], true, includeHigh)
+      .reverse()
+      .filter((stored) => parse(stored).length > 0);
+  const found = between(from ?? Dexie.minKey, to ?? Dexie.maxKey, true);
+  const rows = await (limit === undefined ? found : found.limit(limit)).toArray();
+  if (withPrevious && from !== undefined && rows.length < (limit ?? Number.POSITIVE_INFINITY)) {
+    rows.push(...(await between(Dexie.minKey, from, false).limit(1).toArray()));
+  }
+  return rows.flatMap(parse);
 }
+
+export const createRowReader = (db: LocalDb): RowReader => ({
+  list: (table, range) => listRows(db, table, range),
+});
+
+/** 几处改动要么都存下、要么都不存。里面照常用 saveRow、removeRow。 */
+export const changeTogether = <Result>(db: LocalDb, change: () => Promise<Result>): Promise<Result> =>
+  db.transaction("rw", db.rows, db.outbox, db.state, change);
 
 export const LocalDbContext = createContext<LocalDb | null>(null);
 
@@ -92,5 +106,8 @@ export function useLocalDb(): LocalDb {
 /** 跟着本机数据变的列表；还没读出来时是 undefined。 */
 export function useRows<Row extends SyncRow>(table: SyncTable<Row>, range: RowRange = {}): Row[] | undefined {
   const db = useLocalDb();
-  return useLiveQuery(() => listRows(db, table, range), [db, table, range.from, range.to]);
+  return useLiveQuery(
+    () => listRows(db, table, range),
+    [db, table, range.from, range.to, range.withPrevious, range.limit],
+  );
 }

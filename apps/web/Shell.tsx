@@ -11,7 +11,7 @@ const SETTINGS_PATH = "/settings";
 /** 外壳：导航和页面都从登记的功能里来，它自己只有「设置」。 */
 export function Shell({ features }: { features: readonly FeatureClient[] }) {
   useOpenedDb();
-  const pages = features.flatMap(({ page }) => (page ? [page] : []));
+  const pages = features.flatMap(({ pages = [] }) => pages);
   const navItems = pages.filter(({ inNav }) => inNav);
   const problem = describeSync(useSyncState()).problem;
 

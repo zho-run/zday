@@ -58,7 +58,9 @@ const navTitles = () =>
     .map(({ textContent }) => textContent);
 
 test("登记了哪些功能就有哪些入口，首页是第一个，末尾是设置", () => {
-  const titles = featureClients.flatMap(({ page }) => (page?.inNav ? [page.title] : []));
+  const titles = featureClients.flatMap(({ pages = [] }) =>
+    pages.flatMap(({ inNav, title }) => (inNav ? [title] : [])),
+  );
   open(featureClients);
   expect(navTitles()).toEqual([...titles, "设置"]);
   expect(screen.getByRole("link", { current: "page" }).textContent).toBe(titles[0] ?? "设置");
@@ -66,9 +68,9 @@ test("登记了哪些功能就有哪些入口，首页是第一个，末尾是�
 
 test("不进导航的页面不出现在导航里，但地址打得开", () => {
   const features = [
-    { id: "hidden", page: { path: "/hidden", title: "藏着的", inNav: false, Component: Hidden } },
+    { id: "hidden", pages: [{ path: "/hidden", title: "藏着的", inNav: false, Component: Hidden }] },
     { id: "no-page" },
-    { id: "shown", page: { path: "/shown", title: "露着的", inNav: true, Component: Shown } },
+    { id: "shown", pages: [{ path: "/shown", title: "露着的", inNav: true, Component: Shown }] },
   ];
   open(features);
   expect(navTitles()).toEqual(["露着的", "设置"]);

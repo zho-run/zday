@@ -1,5 +1,6 @@
 import { Dexie, type Table } from "dexie";
 import type { EditTime } from "#core/edit-time.ts";
+import { settingTable } from "#core/settings.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
 import type { ClientTidy, FeatureClient } from "./feature-client.ts";
 
@@ -31,6 +32,8 @@ export interface LocalStateValues {
   latestSeen: EditTime;
   /** 推出去还没收到回执的那一批：一字不差就用同一个编号重发。 */
   lastPush: { requestId: string; signature: string };
+  /** 用了几次，还没报给服务器的：`JSON.stringify([日期, 编号, 动作])` → 次数。 */
+  uses: Record<string, number>;
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
 }
@@ -50,7 +53,7 @@ export class LocalDb extends Dexie {
 
   constructor({ tables, features = [], name = "zday" }: LocalDbOptions) {
     super(name);
-    this.syncTables = new Map(tables.map((table) => [table.name, table]));
+    this.syncTables = new Map([settingTable as SyncTable, ...tables].map((table) => [table.name, table]));
     this.tidyByTable = new Map(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
     // 所有功能共用这一套，加功能、加字段都不用升这个版本
     this.version(1).stores({ rows: "[table+id], [table+sort]", outbox: "[table+id]", state: "key" });
