@@ -1,6 +1,7 @@
 import { Dexie, type Table } from "dexie";
 import type { EditTime } from "#core/edit-time.ts";
 import { settingTable } from "#core/settings.ts";
+import type { UsageReport } from "#core/sync-protocol.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
 import type { ClientTidy, FeatureClient } from "./feature-client.ts";
 
@@ -34,6 +35,12 @@ export interface LocalStateValues {
   lastPush: { requestId: string; signature: string };
   /** 用了几次，还没报给服务器的：`JSON.stringify([日期, 编号, 动作])` → 次数。 */
   uses: Record<string, number>;
+  /** 正在报的那一批：发成了才删，断在半路按原样重发。 */
+  usesInFlight: UsageReport;
+  /** 报使用次数时认出这台设备的随机编号。 */
+  deviceId: string;
+  /** 上次报使用次数的时刻。 */
+  usesSentAt: EditTime;
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
 }

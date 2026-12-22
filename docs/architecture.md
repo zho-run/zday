@@ -18,7 +18,7 @@ apps → registry → features → foundation → core
 
 **标准：删掉一个功能的文件夹和它在 `registry/` 里的行，类型检查、测试、构建照样全过。** `pnpm check:drill` 会在临时副本里把每个功能真的拆一遍，所以 `registry/` 里属于某个功能的行，行尾都要标 `// feature:<编号>`。
 
-拆完再看一眼 `foundation/`：有的小工具只有这一个功能在用（现在 `copy-text.ts`、`is-choosing-word.ts` 只有随手存用），没人用了就一起删。这一步没有检查会提醒。
+拆完再看一眼 `foundation/`：有的小工具只有这一个功能在用（现在 `client/copy-text.ts`、`client/is-choosing-word.ts`、`server/fetch-page-title.ts` 只有随手存用），没人用了就一起删。这一步没有检查会提醒。
 
 ## 词表
 
@@ -66,6 +66,27 @@ apps → registry → features → foundation → core
 | 实时通道（`foundation/client/sync/stream.ts`）       | 别处一改就知道。旧版踩过：代理吞了字节，连接看着还在其实死了，所以 45 秒没动静就断开重连；停了又开时，旧连接晚到的失败会把新连接弄断                                                                                                                            | 怎么连由外面给，它不认识地址和令牌；改名             |
 
 **同步本身没有搬，是重写的**（`foundation/server/row-store.ts`、`foundation/client/sync/sync-once.ts`）：旧引擎有 38 行写死了功能，拆比写费事。
+
+## 服务器插槽
+
+功能在 `features/<编号>/server/` 里交一份 `FeatureServer`，外壳遍历登记表接上，不点名任何一个。
+
+**接口和外部令牌。** `routes` 挂在 `/api/<编号>` 下。外部程序用 `AGENT_TOKEN`（可以不配；至少 24 位，不能和 `AUTH_TOKEN` 一样），只进得去 `/api/<功能编号>/*` 和 `/api/day/*`，进别处和令牌错了回得一样（401）。所以挂进功能 `routes` 的东西，就是交给外部程序的。有接口的功能，编号不许叫 `sync`、`server`、`day`、`usage`、`health`，撞了服务器不启动。
+
+`GET /api/day/<日期>` 回 `{ day, timeZone, sections, markdown }`，内容和网页的「复制这一天」是同一份（`apps/shared/describe-day.ts`）。
+
+**定时任务怎么写。** `jobs` 里给名字（`<编号>.<名字>`）、`everyMinutes`、`run`。
+
+- 上次跑的时刻记在库里，重启不会提前跑；同一个任务不重叠；一个出错只记日志，下一轮再跑。
+- `afterWrites: true` 的，有东西落库后约 1 秒再跑一次。任务自己（含它递出的文字）写的不算，否则会自己叫醒自己。
+- 会失败的活自己记着试过几次（内存里就行），别让同一条反复堵住后面的。
+- 只由服务器写的字段用 `writeServerFields`：不算编辑，不动 `updatedAt`。
+
+**收文字怎么接。** 任务的 `run` 返回 `{ id, text, sourceLabel }`，外壳递给每个写了 `receiveText` 的功能；没有人收就算了。收的一方用 `addOnce`，同一个 `id` 只收一次，删掉也不回来。两边互不认识。
+
+**使用次数。** 设备把数据里看不出来的动作攒在本机（`recordUse`），同步成功后最多每小时报一次（`POST /api/usage`，只认主令牌）。同一批重发只算一次；认不出的编号跳过，不拒整批。
+
+**替用户访问网址。** 只走 `foundation/server/fetch-page-title.ts`：只连公网的 80、443，每次跳转重查，连的就是查过的那个地址，限 8 秒、512 KB。
 
 ## 同步的规矩
 
