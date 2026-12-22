@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { editTimeSchema } from "#core/edit-time.ts";
 import type { FeatureServer } from "#foundation/server/feature-server.ts";
-import { doneItemTable } from "../define.ts";
+import { doneItemId, doneItemTable } from "../define.ts";
 
 const itemSchema = z
   .object({
@@ -58,7 +58,7 @@ export const doneItemServer: FeatureServer = {
       const { source, items } = submission.data;
       const results = items.map(({ requestId, title, startedAt, doneAt, sourceRef }) => {
         const isAdded = context.addOnce(doneItemTable, {
-          id: `${source}:${requestId}`,
+          id: doneItemId(source, requestId),
           title,
           startedAt: startedAt ?? null,
           doneAt,

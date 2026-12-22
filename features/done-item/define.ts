@@ -35,6 +35,9 @@ export const doneItemTable: SyncTable<DoneItem> = {
   sortKey: (item) => item.doneAt,
 };
 
+/** 编号由来源和提交方的请求编号拼出来：重复提交是同一行，不同来源也不撞号。 */
+export const doneItemId = (source: string, requestId: string): string => `${source}:${requestId}`;
+
 /** 这一天做完的，从早到晚。 */
 export async function listDoneOn(reader: RowReader, day: Day, timeZone: string): Promise<DoneItem[]> {
   const { start, end } = dayBounds(day, timeZone);
