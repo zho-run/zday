@@ -28,6 +28,8 @@ export interface RowStore {
   pull(since: number, limit: number, now: Date): PullResponse;
   /** 服务器自己补的字段（如网页标题）。不动 updatedAt，否则会压掉别的设备还没传上来的编辑。 */
   writeServerFields(table: string, id: string, fields: Record<string, unknown>): void;
+  /** 账本每次往前走就叫一声（落库之后）。返回值用来取消。 */
+  onAdvance(listener: () => void): () => void;
   /** 清掉留底超过 30 天的旧版本，返回清了几条。 */
   pruneReplaced(now: Date): number;
 }
@@ -244,12 +246,25 @@ export function createRowStore(
     ledger.record(table, id);
   });
 
+  const listeners = new Set<() => void>();
+  const tellIfAdvanced = <Result>(write: () => Result): Result => {
+    const before = ledger.latestSeq();
+    const result = write();
+    if (ledger.latestSeq() > before) for (const listener of listeners) listener();
+    return result;
+  };
+
   return {
     ledgerId: ledger.ledgerId,
     latestSeq: ledger.latestSeq,
-    push: (request, now) => push.immediate(request, now),
+    push: (request, now) => tellIfAdvanced(() => push.immediate(request, now)),
     pull,
-    writeServerFields: (table, id, fields) => writeServerFields.immediate(table, id, fields),
+    writeServerFields: (table, id, fields) =>
+      tellIfAdvanced(() => writeServerFields.immediate(table, id, fields)),
+    onAdvance: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     pruneReplaced: (now) =>
       pruneReplacedRows.run(new Date(now.getTime() - REPLACED_KEPT_MS).toISOString()).changes,
   };

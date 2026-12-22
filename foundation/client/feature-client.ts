@@ -1,5 +1,10 @@
 import type { SyncRow } from "#core/sync-table.ts";
-import type { RowRange } from "./rows.ts";
+
+export interface RowRange {
+  /** 按表的排序值取，含两头。 */
+  from?: string;
+  to?: string;
+}
 
 /**
  * 存下一行后马上整理受影响的邻行，跟保存在同一个事务里，这样断网时界面也是对的。

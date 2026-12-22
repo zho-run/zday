@@ -1,8 +1,9 @@
 import { Dexie } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, useContext } from "react";
-import { EARLIEST, type EditTime, latestTime, nextEditTime } from "#core/edit-time.ts";
+import { type EditTime, nextEditTime } from "#core/edit-time.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
+import type { RowRange } from "./feature-client.ts";
 import type { LocalDb } from "./local-db.ts";
 import { newId } from "./new-id.ts";
 
@@ -16,7 +17,7 @@ export function saveRow<Row extends SyncRow>(
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
     const id = fields.id ?? newId();
     const before = (await db.rows.get([table.name, id]))?.row;
-    const editedAt = await takeEditTime(db, now, before);
+    const editedAt = await takeEditTime(db, now);
     const row = table.schema.parse({
       ...before,
       ...fields,
@@ -42,8 +43,7 @@ export function saveRow<Row extends SyncRow>(
 
 export function removeRow(db: LocalDb, table: SyncTable, id: string, now = new Date()): Promise<void> {
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
-    const before = (await db.rows.get([table.name, id]))?.row;
-    if (before) await removeEdited(db, table, id, await takeEditTime(db, now, before));
+    if (await db.rows.get([table.name, id])) await removeEdited(db, table, id, await takeEditTime(db, now));
   });
 }
 
@@ -57,23 +57,11 @@ async function removeEdited(db: LocalDb, table: SyncTable, id: string, editedAt:
   await db.outbox.put({ table: table.name, id, action: "delete", editedAt });
 }
 
-/** 这次编辑的时刻：比这一行、比这台设备之前的任何编辑、比服务器上次的钟都晚。 */
-async function takeEditTime(
-  db: LocalDb,
-  now: Date,
-  before: Record<string, unknown> | undefined,
-): Promise<EditTime> {
-  const rowTime = (before?.updatedAt as EditTime | undefined) ?? EARLIEST;
-  const seenTime = (await db.readState("latestSeen")) ?? EARLIEST;
-  const editedAt = nextEditTime(now, latestTime(rowTime, seenTime));
+/** 这次编辑的时刻：比这台设备之前的任何编辑、比服务器上次的钟都晚。 */
+async function takeEditTime(db: LocalDb, now: Date): Promise<EditTime> {
+  const editedAt = nextEditTime(now, (await db.readState("latestSeen")) ?? null);
   await db.writeState("latestSeen", editedAt);
   return editedAt;
-}
-
-export interface RowRange {
-  /** 按表的排序值取，含两头。 */
-  from?: string;
-  to?: string;
 }
 
 /** 新的在前。看不懂的行跳过不显示，但不删：可能是更新的 App 写的。 */

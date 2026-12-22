@@ -70,10 +70,12 @@ test("服务器换了库：本机清空重拉，没传的留下来传给新库",
   await b.sync();
   await b.save(pebbleTable, { text: "还没传的" });
   restartServer({ newLedger: true });
-  await b.sync();
-  expect(texts(await b.list(pebbleTable))).toEqual(["还没传的"]);
+  await a.save(pebbleTable, { text: "先到新库的" });
   await a.sync();
-  expect(texts(await a.list(pebbleTable))).toEqual(["还没传的"]);
+  await b.sync();
+  expect(texts(await b.list(pebbleTable)).sort()).toEqual(["先到新库的", "还没传的"].sort());
+  await a.sync();
+  expect(texts(await a.list(pebbleTable)).sort()).toEqual(["先到新库的", "还没传的"].sort());
 });
 
 test("服务器换了库，又还不认识这张表：没传的继续留在本机", async () => {
@@ -218,9 +220,11 @@ test("钟快的设备：传完后本机存的时刻跟服务器一致，之后�
 });
 
 test("把系统时间往回调过：还没传时接着改，也比自己上次的编辑晚", async () => {
-  const { a } = createTwoDevices();
+  const { a, restartServer } = createTwoDevices();
+  restartServer({ tables: [] });
   a.setClockOffset(3_600_000);
   const first = await a.save(pebbleTable, { text: "一" });
+  await a.sync();
   a.setClockOffset(0);
   const second = await a.save(pebbleTable, { text: "二" });
   expect(second.updatedAt > first.updatedAt).toBe(true);
@@ -247,6 +251,38 @@ test("列表新的在前；改一行不动它的创建时刻；看不懂的行�
   expect(texts(rows)).toEqual(["二", "一改"]);
   expect(rows[1]?.createdAt).toBe(first.createdAt);
   expect(await a.db.rows.count()).toBe(3);
+});
+
+test("两个标签页同时在传：慢的那份回执不误报，也不盖住新内容", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "一" });
+  a.onReply(async () => {
+    a.onReply(null);
+    // 回执还在路上：另一台改了，这台的另一个标签页先同步完
+    await a.sync();
+    await b.sync();
+    await b.save(pebbleTable, { id, text: "别处改的" });
+    await b.sync();
+    await a.sync();
+  });
+  await a.sync();
+  expect(texts(await a.list(pebbleTable))).toEqual(["别处改的"]);
+});
+
+test("拉取途中点了放弃：重新从头拉，一条不少", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "好的" });
+  await a.sync();
+  await a.save(pebbleTable, { id, note: "撞约束" });
+  await a.sync();
+  await b.save(pebbleTable, { text: "别处的" });
+  await b.sync();
+  a.onReply(async () => {
+    a.onReply(null);
+    await discardBlocked(a.db);
+  });
+  await a.sync();
+  expect(texts(await a.list(pebbleTable)).sort()).toEqual(["好的", "别处的"].sort());
 });
 
 test("攒了很多长文：分几批传，每批不超过约一百万字", async () => {

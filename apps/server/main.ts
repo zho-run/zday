@@ -1,0 +1,41 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { serve } from "@hono/node-server";
+import { readAccessToken } from "#foundation/server/access.ts";
+import { openDatabase } from "#foundation/server/database.ts";
+import { createRowStore } from "#foundation/server/row-store.ts";
+import { featureDefines } from "#registry/define.ts";
+import { featureServers } from "#registry/server.ts";
+import { createApp } from "./create-app.ts";
+
+const DAY_MS = 86_400_000;
+const WEB_ROOT = "apps/web/dist";
+
+const token = readAccessToken(process.env);
+if (token === null) console.warn("没有令牌检查，谁都能读写。只许本机开发这样用。");
+
+const databasePath = process.env.ZDAY_DB ?? "./data/zday.db";
+mkdirSync(dirname(databasePath), { recursive: true });
+const db = openDatabase(databasePath);
+const store = createRowStore(
+  db,
+  featureDefines.flatMap(({ tables }) => tables),
+  featureServers,
+);
+store.pruneReplaced(new Date());
+setInterval(() => store.pruneReplaced(new Date()), DAY_MS).unref();
+
+const app = createApp({ store, token, webRoot: existsSync(WEB_ROOT) ? WEB_ROOT : undefined });
+// 默认只听本机；要让局域网或容器外连得到，得明说
+const hostname = process.env.HOST ?? "127.0.0.1";
+const server = serve({ fetch: app.fetch, hostname, port: Number(process.env.PORT ?? 3020) }, ({ port }) => {
+  console.log(`zday 服务器在 http://${hostname}:${port}，库在 ${databasePath}`);
+});
+
+const stop = () => {
+  server.close();
+  db.close();
+  process.exit(0);
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

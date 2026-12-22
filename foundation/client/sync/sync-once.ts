@@ -70,8 +70,9 @@ async function pushWaiting({ db, request }: SyncContext): Promise<{ pushed: numb
     const batch = await takeBatch(db, postponed);
     if (batch.length === 0) return { pushed, caughtUp };
     const requestId = await chooseRequestId(db, batch);
+    const cursorBefore = (await db.readState("cursor")) ?? 0;
     const response = pushResponseSchema.parse(await request("/api/sync/push", { requestId, changes: batch }));
-    caughtUp = await settlePush(db, batch, response);
+    caughtUp = await settlePush(db, batch, response, cursorBefore);
     for (const { table, reason, result } of response.outcomes) {
       if (reason === "unknown_table") postponed.add(table);
       if (result !== "rejected") pushed += 1;
@@ -79,12 +80,12 @@ async function pushWaiting({ db, request }: SyncContext): Promise<{ pushed: numb
   }
 }
 
-/** 按编辑先后取一批。先后要紧：互相压住的两行，后编辑的要后到。 */
+/** 取一批没传的。先传谁都行：同一台设备上的行，存下时已经互相让好位了。 */
 function takeBatch(db: LocalDb, postponed: ReadonlySet<string>): Promise<PushChange[]> {
   return db.transaction("rw", db.rows, db.outbox, async () => {
-    const entries = (await db.outbox.toArray())
-      .filter((entry) => !entry.blocked && !postponed.has(entry.table))
-      .sort((a, b) => (a.editedAt < b.editedAt ? -1 : 1));
+    const entries = (await db.outbox.toArray()).filter(
+      (entry) => !entry.blocked && !postponed.has(entry.table),
+    );
     const batch: PushChange[] = [];
     let chars = 0;
     for (const entry of entries) {
@@ -126,10 +127,14 @@ async function chooseRequestId(db: LocalDb, batch: readonly PushChange[]): Promi
 }
 
 /** 按回执收尾。返回值：本机是不是已经跟上账本，不用再拉。 */
-function settlePush(db: LocalDb, batch: readonly PushChange[], response: PushResponse): Promise<boolean> {
+function settlePush(
+  db: LocalDb,
+  batch: readonly PushChange[],
+  response: PushResponse,
+  cursorBefore: number,
+): Promise<boolean> {
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
-    const cursor = (await db.readState("cursor")) ?? 0;
-    const sameLedger = await isSameLedger(db, response, cursor);
+    const sameLedger = await isSameLedger(db, response, cursorBefore);
     const sentAt = new Map(batch.map(({ table, id, editedAt }) => [JSON.stringify([table, id]), editedAt]));
     for (const outcome of response.outcomes) {
       await settleOutcome(db, outcome, sentAt.get(JSON.stringify([outcome.table, outcome.id])));
@@ -139,6 +144,12 @@ function settlePush(db: LocalDb, batch: readonly PushChange[], response: PushRes
     await noteServerTime(db, response.serverTime);
     // 服务器换了库：接着去拉，拉的那步会清空重来
     if (!sameLedger) return false;
+    const cursor = (await db.readState("cursor")) ?? 0;
+    if (cursor > response.latestSeq) {
+      // 等回执的时候，另一个标签页已经读到更后面。刚写回的样子可能旧了，退回这份回执的位置重新拉
+      await db.writeState("cursor", response.latestSeq);
+      return false;
+    }
     // 读数加上这批落库的条数正好到头：中间没有别人的改动，也没有要回传的整理
     const caughtUp = cursor + response.appliedCount === response.latestSeq;
     if (caughtUp) await db.writeState("cursor", response.latestSeq);
@@ -166,8 +177,9 @@ async function pullChanges({ db, request }: SyncContext): Promise<number> {
     const page = pullResponseSchema.parse(await request("/api/sync/pull", { since, limit: PAGE_LIMIT }));
     if (page.hasMore && page.nextSince <= since) throw new Error("服务器分页没有往前走");
     const finished = await db.transaction("rw", db.rows, db.outbox, db.state, async () => {
-      const cursor = (await db.readState("cursor")) ?? 0;
-      if (!(await isSameLedger(db, page, cursor))) {
+      // 等的时候读数变了（另一个标签页在拉，或刚放弃了改动）：这一页作废，从新的位置再拉
+      if (((await db.readState("cursor")) ?? 0) !== since) return false;
+      if (!(await isSameLedger(db, page, since))) {
         await restartFromEmpty(db, page.ledgerId);
         return false;
       }
@@ -185,15 +197,19 @@ async function pullChanges({ db, request }: SyncContext): Promise<number> {
   }
 }
 
-/** 还是不是上次那个账本。第一次见就记下来；是同一个却变短了，就停住。 */
-async function isSameLedger(db: LocalDb, seen: { ledgerId: string; latestSeq: number }, cursor: number) {
+/** 还是不是上次那个账本。第一次见就记下来；是同一个，却比发请求之前读到的还短，就停住。 */
+async function isSameLedger(
+  db: LocalDb,
+  seen: { ledgerId: string; latestSeq: number },
+  cursorBefore: number,
+) {
   const known = await db.readState("ledgerId");
   if (known === undefined) {
     await db.writeState("ledgerId", seen.ledgerId);
     return true;
   }
   if (known !== seen.ledgerId) return false;
-  if (seen.latestSeq < cursor) throw new LedgerBehindError(cursor, seen.latestSeq);
+  if (seen.latestSeq < cursorBefore) throw new LedgerBehindError(cursorBefore, seen.latestSeq);
   return true;
 }
 

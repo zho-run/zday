@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { type PushOutcome, pushResponseSchema } from "#core/sync-protocol.ts";
 import { type Span, spanTable } from "./toy-tables.ts";
 import { createTwoDevices, type Device } from "./two-devices.ts";
 
@@ -85,6 +86,30 @@ test("一段被服务器裁短后，别的设备离线改的备注照样算数",
   await b.sync();
   await syncAll(a, b);
   await expectSettled({ a, b, serverRows: serverRows() }, ["改名[0,8)", "新[8,12)"]);
+});
+
+test("整段被盖掉后，别的设备更早改长的那份才传来：没盖住的部分还在", async () => {
+  const { a, b, serverRows } = setup();
+  const { id } = await a.save(spanTable, { from: 0, to: 10, label: "旧" });
+  await syncAll(a, b);
+  await a.save(spanTable, { id, to: 20 });
+  await b.save(spanTable, { from: -1, to: 11, label: "新" });
+  await syncAll(b, a);
+  await expectSettled({ a, b, serverRows: serverRows() }, ["新[-1,11)", "旧[11,20)"]);
+});
+
+test("回执带回来的是整批落完的样子：同一批里先后互相压住的，界面不闪", async () => {
+  const { a } = setup();
+  await a.save(spanTable, { id: "1", from: 0, to: 10, label: "旧" });
+  await a.sync();
+  await a.save(spanTable, { id: "2", from: 4, to: 6, label: "新" });
+  let outcomes: PushOutcome[] = [];
+  a.onReply((path, reply) => {
+    if (path === "/api/sync/push") outcomes = pushResponseSchema.parse(reply).outcomes;
+  });
+  await a.sync();
+  // 本机存下时已经整理好，跟服务器最后的样子一致，就不用带任何东西回来
+  expect(outcomes.map(({ current }) => current)).toEqual([undefined, undefined, undefined]);
 });
 
 test("同一段反复被切，编号不会越来越长", async () => {
