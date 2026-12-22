@@ -140,7 +140,8 @@ test("改对令牌之后，旧令牌迟到的「不认」不会把同步又停�
   for (const release of late) release();
   await saveRow(db, pebbleTable, { text: "一" });
   await vi.waitFor(() => expect(store.latestSeq()).toBe(1));
-  expect(sync.getState().phase).toBe("idle");
+  // 服务器收下时，这边可能还在收尾
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("idle"));
 });
 
 test("同步途中换了服务器：旧服务器迟到的回应不写进本机，也不冒充「正常」", async () => {
