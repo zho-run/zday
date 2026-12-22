@@ -1,5 +1,4 @@
 import type { Connection } from "../connection.ts";
-import type { SyncRequest } from "./sync-once.ts";
 
 /** 半死的网络会让请求一直挂着，后面的同步全堵住。 */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -24,16 +23,21 @@ export class UnreachableError extends Error {
 
 /** 连上了，但服务器回了错误码。也会再试，不过要让人看到码：地址填错、服务器出错，看网络是看不出来的。 */
 export class ServerFailedError extends Error {
+  readonly status: number;
   readonly retryAfterMs: number | undefined;
   constructor(response: Response) {
     super(`服务器回了 ${response.status}`);
     this.name = "ServerFailedError";
+    this.status = response.status;
     this.retryAfterMs = readRetryAfter(response);
   }
 }
 
 export interface ServerRequests {
-  request: SyncRequest;
+  /** POST 一个接口。同步那两个接口也走它。 */
+  request(path: string, body: unknown): Promise<unknown>;
+  /** 读一个接口（GET）。 */
+  read(path: string): Promise<unknown>;
   openStream(signal: AbortSignal): Promise<Response>;
 }
 
@@ -49,19 +53,22 @@ export function createServerRequests({ baseUrl, token }: Connection): ServerRequ
     return response;
   };
 
+  const readReply = async (path: string, init: RequestInit): Promise<unknown> => {
+    const response = await send(path, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    return response.json().catch(() => {
+      // 酒店、机场的登录页会拿网页冒充回应；收到一半断了也走这里
+      throw new UnreachableError("回来的不是数据");
+    });
+  };
+
   return {
-    request: async (path, body) => {
-      const response = await send(path, {
+    request: (path, body) =>
+      readReply(path, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      return response.json().catch(() => {
-        // 酒店、机场的登录页会拿网页冒充回应；收到一半断了也走这里
-        throw new UnreachableError("回来的不是数据");
-      });
-    },
+      }),
+    read: (path) => readReply(path, { headers }),
     openStream: (signal) => send("/api/sync/stream", { headers, signal }),
   };
 }

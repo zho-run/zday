@@ -16,6 +16,10 @@ pnpm gate   # 全部检查
 
 服务器配置见 [`.env.example`](.env.example)。
 
+## 装到服务器上
+
+见 [`deploy/README.md`](deploy/README.md)。
+
 ## 许可
 
 Apache-2.0

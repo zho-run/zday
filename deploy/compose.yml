@@ -1,0 +1,17 @@
+services:
+  zday:
+    image: ghcr.io/haiouzh/zday:latest
+    restart: unless-stopped
+    # 只给本机的反向代理连，不直接对外
+    ports:
+      - "127.0.0.1:3020:3020"
+    volumes:
+      - ./data:/app/data
+    # 令牌写在旁边的 .env 里
+    env_file: .env
+    # 这几项写死：.env 里抄错了也不会把库挪出数据卷、或让外面连不进来
+    environment:
+      TZ: Asia/Shanghai
+      HOST: 0.0.0.0
+      PORT: "3020"
+      ZDAY_DB: /app/data/zday.db
