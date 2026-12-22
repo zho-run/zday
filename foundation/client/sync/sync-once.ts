@@ -38,6 +38,17 @@ export class LedgerBehindError extends Error {
   }
 }
 
+/**
+ * 服务器的数据换了一份，跟本机的没有关系：换了一台服务器，或者它的数据丢了、从空的重新开始。
+ * 后一种照着清空，就把仅剩的一份也删了，所以停住等人选。
+ */
+export class LedgerReplacedError extends Error {
+  constructor() {
+    super("服务器换了一个不认识的账本");
+    this.name = "LedgerReplacedError";
+  }
+}
+
 /** 服务器答了，但答得对不上。当场停下这一轮：照着收尾会丢改动，接着循环会一直空转。 */
 export class BadReplyError extends Error {
   constructor(message: string) {
@@ -49,16 +60,54 @@ export class BadReplyError extends Error {
 /** 同步一轮：先把本机的改动推上去，再把别处的改动拉下来。 */
 export async function syncOnce(context: SyncContext): Promise<SyncResult> {
   const first = await pushWaiting(context);
-  const pulled = first.settled === "caughtUp" ? 0 : await pullChanges(context);
-  // 换了账本，刚才那批就没收尾。上面拉的时候已经对齐到新账本，再传一遍
-  const again = first.settled === "otherLedger" ? await pushWaiting(context) : null;
-  return { pushed: first.pushed + (again?.pushed ?? 0), pulled, ...(await countOutbox(context.db)) };
+  const pull = first.settled === "caughtUp" ? null : await pullChanges(context);
+  // 换了账本：刚才那批没收尾，本机的行也可能刚重新排了队。上面拉的时候已经对齐到新账本，再传一遍
+  const again = first.settled === "otherLedger" || pull?.hasSwitched ? await pushWaiting(context) : null;
+  return {
+    pushed: first.pushed + (again?.pushed ?? 0),
+    pulled: pull?.pulled ?? 0,
+    ...(await countOutbox(context.db)),
+  };
 }
 
 export async function countOutbox(db: LocalDb): Promise<{ waiting: number; blocked: number }> {
   const entries = await db.outbox.toArray();
   const blocked = entries.filter((entry) => entry.blocked).length;
   return { waiting: entries.length - blocked, blocked };
+}
+
+/**
+ * 两边合并：本机的行全部重新传一遍，从头拉一遍。用在服务器恢复了旧备份、或换了账本时。
+ * 编辑时刻用各行原来的：用此刻的话，旧内容会压掉别的设备后来改的。
+ */
+export function mergeWithServer(db: LocalDb): Promise<void> {
+  return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
+    // 已经在待传里的不动：删除只记在那里，不收的也要保持不收
+    const queued = new Set((await db.outbox.toArray()).map(({ table, id }) => JSON.stringify([table, id])));
+    const rows = (await db.rows.toArray()).filter(
+      ({ table, id }) => !queued.has(JSON.stringify([table, id])),
+    );
+    await db.outbox.bulkAdd(
+      rows.map(({ table, id, row }) => ({
+        table,
+        id,
+        action: "upsert" as const,
+        editedAt: row.updatedAt as EditTime,
+      })),
+    );
+    await readFromStart(db);
+  });
+}
+
+/** 不要本机的，换成服务器上的：清空从头拉，只留还没传上去的，它们会传给新库。 */
+export function replaceWithServer(db: LocalDb): Promise<void> {
+  return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
+    const waiting = await db.outbox.toArray();
+    const kept = await db.rows.bulkGet(waiting.map(({ table, id }): [string, string] => [table, id]));
+    await db.rows.clear();
+    await db.rows.bulkPut(kept.filter((stored) => stored !== undefined));
+    await readFromStart(db);
+  });
 }
 
 /** 放弃传不上去的改动，那几行回到服务器上的样子（下一轮从头拉）。 */
@@ -188,8 +237,9 @@ async function settleOutcome(db: LocalDb, outcome: PushOutcome, sentAt: EditTime
   if (outcome.current) await writeServerRow(db, outcome.current);
 }
 
-async function pullChanges({ db, request }: SyncContext): Promise<number> {
+async function pullChanges({ db, request }: SyncContext): Promise<{ pulled: number; hasSwitched: boolean }> {
   let pulled = 0;
+  let hasSwitched = false;
   while (true) {
     const since = (await db.readState("cursor")) ?? 0;
     const highestBefore = (await db.readState("highestSeq")) ?? 0;
@@ -200,7 +250,8 @@ async function pullChanges({ db, request }: SyncContext): Promise<number> {
       // 等的时候读数变了（另一个标签页在拉，或刚放弃了改动）：这一页作废，从新的位置再拉
       if (((await db.readState("cursor")) ?? 0) !== since) return false;
       if (!(await isSameLedger(db, page, highestBefore))) {
-        await restartFromEmpty(db, page.ledgerId);
+        await switchLedger(db, page);
+        hasSwitched = true;
         return false;
       }
       for (const row of page.rows) {
@@ -213,7 +264,7 @@ async function pullChanges({ db, request }: SyncContext): Promise<number> {
       await advanceCursor(db, page.nextSince);
       return !page.hasMore;
     });
-    if (finished) return pulled;
+    if (finished) return { pulled, hasSwitched };
   }
 }
 
@@ -239,13 +290,27 @@ async function isSameLedger(
   return true;
 }
 
-/** 服务器换了库：本机清空从头拉，只留还没传上去的，它们会传给新库。 */
-async function restartFromEmpty(db: LocalDb, ledgerId: string): Promise<void> {
+/** 账本编号变了：自己那个账本恢复来的就两边合并；不认识的，本机有东西会丢就停住等人选。 */
+async function switchLedger(
+  db: LocalDb,
+  seen: { ledgerId: string; formerLedgerIds: string[] },
+): Promise<void> {
+  const known = (await db.readState("ledgerId")) as string;
+  if (!seen.formerLedgerIds.includes(known) && (await hasSyncedRows(db))) throw new LedgerReplacedError();
+  await mergeWithServer(db);
+  await db.writeState("ledgerId", seen.ledgerId);
+}
+
+/** 本机有没有已经传上去过的行。待传的换了账本也还在，不算会丢的。 */
+const hasSyncedRows = async (db: LocalDb): Promise<boolean> => {
   const waiting = await db.outbox.toArray();
-  const kept = await db.rows.bulkGet(waiting.map(({ table, id }): [string, string] => [table, id]));
-  await db.rows.clear();
-  await db.rows.bulkPut(kept.filter((stored) => stored !== undefined));
-  await db.writeState("ledgerId", ledgerId);
+  const waitingRows = await db.rows.bulkGet(waiting.map(({ table, id }): [string, string] => [table, id]));
+  return (await db.rows.count()) > waitingRows.filter((stored) => stored !== undefined).length;
+};
+
+/** 从头拉。忘掉账本编号：人已经选过了，下一个见到的就认；账本比以前短也不算出错。 */
+async function readFromStart(db: LocalDb): Promise<void> {
+  await db.state.delete("ledgerId");
   await db.writeState("cursor", 0);
   await db.writeState("highestSeq", 0);
 }

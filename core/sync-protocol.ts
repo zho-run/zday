@@ -10,6 +10,8 @@ const seq = z.number().int().nonnegative();
 const fields = z.record(z.string(), z.unknown());
 /** 服务器的钟。设备之后的编辑都记成比它晚，钟慢的设备才不会改什么都输。 */
 const serverTime = editTimeSchema;
+/** 这个账本以前用过的编号：恢复备份会换编号。设备认得其中一个就两边合并，不清空。 */
+const formerLedgerIds = z.array(z.string()).default([]);
 
 export const pushChangeSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("upsert"), table: tableName, id: rowId, editedAt: editTimeSchema, fields }),
@@ -46,6 +48,7 @@ export type PushOutcome = z.infer<typeof pushOutcomeSchema>;
 
 export const pushResponseSchema = z.object({
   ledgerId: z.string().min(1),
+  formerLedgerIds,
   serverTime,
   latestSeq: seq,
   /** 这批里落库了几条。设备的读数加上它正好等于 latestSeq，说明中间没有别人的改动，不用再拉一趟。 */
@@ -59,6 +62,7 @@ export type PullRequest = z.infer<typeof pullRequestSchema>;
 
 export const pullResponseSchema = z.object({
   ledgerId: z.string().min(1),
+  formerLedgerIds,
   serverTime,
   latestSeq: seq,
   nextSince: seq,

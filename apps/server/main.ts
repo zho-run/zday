@@ -2,7 +2,15 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { readAccessToken } from "#foundation/server/access.ts";
+import {
+  backUpDaily,
+  chooseBackupFolder,
+  needsBackupBeforeUpgrade,
+  openBackups,
+  readTimeZone,
+} from "#foundation/server/backup.ts";
 import { openDatabase } from "#foundation/server/database.ts";
+import { readLatestSeq } from "#foundation/server/ledger.ts";
 import { pruneDaily } from "#foundation/server/prune-daily.ts";
 import { createRowStore } from "#foundation/server/row-store.ts";
 import { featureDefines } from "#registry/define.ts";
@@ -18,12 +26,21 @@ if (token === null) console.warn("没有令牌检查，谁都能读写。只许�
 const databasePath = process.env.ZDAY_DB ?? "./data/zday.db";
 mkdirSync(dirname(databasePath), { recursive: true });
 const db = openDatabase(databasePath);
+const backups = openBackups({
+  db,
+  folder: chooseBackupFolder(databasePath, process.env),
+  latestSeq: () => readLatestSeq(db),
+  timeZone: () => readTimeZone(store),
+});
+// 要排在建表前面
+if (needsBackupBeforeUpgrade(db, featureServers, backups.list())) await backups.take("before-upgrade");
 const store = createRowStore(
   db,
   featureDefines.flatMap(({ tables }) => tables),
   featureServers,
 );
 pruneDaily(store);
+const stopBackups = backUpDaily(backups);
 
 const serverRoutes = createServerRoutes({
   running: process.env.GIT_SHA || null,
@@ -37,6 +54,7 @@ const server = serve({ fetch: app.fetch, hostname, port: Number(process.env.PORT
 });
 
 const stop = () => {
+  stopBackups();
   server.close();
   db.close();
   process.exit(0);
