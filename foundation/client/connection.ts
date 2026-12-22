@@ -23,7 +23,16 @@ export function writeConnection({ baseUrl, token }: Connection): void {
   for (const listener of listeners) listener();
 }
 
+/** 连接改了就叫一声，别的标签页改的也算：几个标签页共用一个本机库，各连各的会互相清空重拉。 */
 export function onConnectionChange(listener: () => void): () => void {
+  // 别的标签页改的，浏览器只发 storage 事件；整个清空时 key 是 null
+  const onStorage = ({ key }: StorageEvent) => {
+    if (key === STORAGE_KEY || key === null) listener();
+  };
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }

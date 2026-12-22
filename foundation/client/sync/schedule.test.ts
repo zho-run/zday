@@ -46,6 +46,22 @@ describe("什么时候同步", () => {
     schedule.dispose();
   });
 
+  it("运行途中写入、这一轮又失败：不穿过退避，到点一起补上", async () => {
+    let finish: (ok: boolean) => void = () => undefined;
+    const syncRun = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    const schedule = createSyncSchedule({ countWaiting: async () => 0 });
+    schedule.setRun(syncRun);
+    schedule.requestSync("resume");
+    await vi.advanceTimersByTimeAsync(RESUME_DEBOUNCE_MS);
+    schedule.notifyWrite();
+    finish(false);
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_MS - 1);
+    expect(syncRun).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(syncRun).toHaveBeenCalledTimes(2);
+    schedule.dispose();
+  });
+
   it("max-wait 硬上限：持续写入不无限顺延，2s 必发", async () => {
     const syncRun = vi.fn(async () => true);
     const schedule = createSyncSchedule({ countWaiting: async () => 0 });

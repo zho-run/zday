@@ -53,12 +53,31 @@ afterEach(() => {
 });
 
 const texts = async () => (await listRows<Pebble>(db, pebbleTable)).map(({ text }) => text);
-/** 让时间走几秒，也让假的 IndexedDB 跟着走完。 */
-const settle = async () => {
-  for (let round = 0; round < 50; round += 1) {
+/** 让时间走几秒（一轮 0.1 秒），也让假的 IndexedDB 跟着走完。 */
+const settle = async (rounds = 50) => {
+  for (let round = 0; round < rounds; round += 1) {
     await vi.advanceTimersByTimeAsync(100);
     await new Promise((resolve) => setImmediate(resolve));
   }
+};
+type Answer = (url: string, init: RequestInit) => Promise<Response>;
+/** 实时通道改由测试说话：什么时候问候、什么时候说「有动静」。其余请求照旧。 */
+const takeOverStream = () => {
+  const answer = fetchApp.getMockImplementation() as Answer;
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  fetchApp.mockImplementation(async (url, init) => {
+    if (!url.endsWith("/stream")) return answer(url, init);
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        stream = controller;
+      },
+    });
+    return new Response(body);
+  });
+  return (event: "hello" | "bump") => {
+    const notice = JSON.stringify({ ledgerId: store.ledgerId, latestSeq: store.latestSeq() });
+    stream?.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${notice}\n\n`));
+  };
 };
 const changeElsewhere = (text: string) => {
   const at = new Date().toISOString();
@@ -106,7 +125,7 @@ test("令牌不对：停下不再重试；改对了才接着传", async () => {
 });
 
 test("改对令牌之后，旧令牌迟到的「不认」不会把同步又停掉", async () => {
-  const answer = fetchApp.getMockImplementation() as (url: string, init: RequestInit) => Promise<Response>;
+  const answer = fetchApp.getMockImplementation() as Answer;
   const late: (() => void)[] = [];
   fetchApp.mockImplementation(async (url, init) => {
     const response = await answer(url, init);
@@ -122,6 +141,121 @@ test("改对令牌之后，旧令牌迟到的「不认」不会把同步又停�
   await saveRow(db, pebbleTable, { text: "一" });
   await vi.waitFor(() => expect(store.latestSeq()).toBe(1));
   expect(sync.getState().phase).toBe("idle");
+});
+
+test("同步途中换了服务器：旧服务器迟到的回应不写进本机，也不冒充「正常」", async () => {
+  changeElsewhere("旧服务器上的");
+  const answer = fetchApp.getMockImplementation() as Answer;
+  const oldReply = Promise.withResolvers<void>();
+  const hanging = Promise.withResolvers<Response>();
+  fetchApp.mockImplementation(async (url, init) => {
+    if (url.startsWith("http://new.test")) return hanging.promise;
+    const response = await answer(url, init);
+    if (url.endsWith("/pull")) await oldReply.promise;
+    return response;
+  });
+  sync = startSync(db);
+  await vi.waitFor(() => expect(fetchApp.mock.calls.some(([url]) => url.endsWith("/pull"))).toBe(true));
+  writeConnection({ baseUrl: "http://new.test", token: "right" });
+  oldReply.resolve();
+  await settle();
+  expect(await texts()).toEqual([]);
+  expect(sync.getState().phase).toBe("syncing");
+});
+
+test("另一个标签页改了连接，这一页也跟着换", async () => {
+  writeConnection({ baseUrl: "http://zday.test", token: "wrong" });
+  sync = startSync(db);
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("refused"));
+  // 别的标签页改 localStorage，浏览器只在这一页发 storage 事件
+  const [key] = Object.keys(localStorage) as [string];
+  localStorage.setItem(key, JSON.stringify({ baseUrl: "http://zday.test", token: "right" }));
+  window.dispatchEvent(new StorageEvent("storage", { key }));
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("idle"));
+});
+
+test("服务器的账本变短了：通道自己重连上时就看得出来，不当成已经跟上", async () => {
+  const database = openDatabase(":memory:");
+  store = createRowStore(database, [pebbleTable], [pebbleServer]);
+  app = createTestApp();
+  const say = takeOverStream();
+  changeElsewhere("一");
+  changeElsewhere("二");
+  sync = startSync(db);
+  await vi.waitFor(async () => expect(await texts()).toHaveLength(2));
+  await settle();
+  database.exec("DELETE FROM ledger WHERE seq > 1");
+  say("hello");
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("behind"));
+});
+
+test("刚断过网：通道重新连上就立刻去拉，不等退避；普通的「有动静」不打断退避", async () => {
+  const say = takeOverStream();
+  const answer = fetchApp.getMockImplementation() as Answer;
+  let isDown = false;
+  let asked = 0;
+  fetchApp.mockImplementation(async (url, init) => {
+    if (url.endsWith("/stream")) return answer(url, init);
+    asked += 1;
+    if (isDown) throw new TypeError("Failed to fetch");
+    return answer(url, init);
+  });
+  sync = startSync(db);
+  await settle();
+  isDown = true;
+  changeElsewhere("别处的");
+  say("bump");
+  // 连着失败几次，把退避拉长到半分钟以上
+  for (let round = 0; round < 8; round += 1) await settle();
+  expect(sync.getState().phase).toBe("offline");
+  isDown = false;
+  asked = 0;
+  say("bump");
+  await settle(8);
+  expect(asked).toBe(0);
+  say("hello");
+  await settle(8);
+  expect(await texts()).toEqual(["别处的"]);
+});
+
+test.each([
+  ["地址填错，服务器回 404", () => new Response("没有", { status: 404 }), /404/],
+  ["回来的格式不对", () => Response.json({ ok: true }), /看不懂/],
+])("%s：说清楚是什么，不说成连不上", async (_, reply, detail) => {
+  fetchApp.mockImplementation(async () => reply());
+  await saveRow(db, pebbleTable, { text: "一" });
+  sync = startSync(db);
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("failed"));
+  expect(sync.getState()).toMatchObject({ waiting: 1, failure: expect.stringMatching(detail) });
+});
+
+test("本机写不进去：也说清楚，不说成连不上", async () => {
+  changeElsewhere("别处的");
+  db.rows.hook("creating", () => {
+    throw new Error("存储满了");
+  });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  sync = startSync(db);
+  await vi.waitFor(() =>
+    expect(sync?.getState()).toMatchObject({
+      phase: "failed",
+      failure: expect.stringContaining("本机"),
+    }),
+  );
+});
+
+test("服务器让等很久：最多等一小时", async () => {
+  fetchApp.mockImplementation(
+    async () => new Response("忙", { status: 503, headers: { "Retry-After": "99999999" } }),
+  );
+  await saveRow(db, pebbleTable, { text: "一" });
+  sync = startSync(db);
+  const pushes = () => fetchApp.mock.calls.filter(([url]) => url.endsWith("/push")).length;
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("failed"));
+  await settle();
+  expect(pushes()).toBe(1);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  await vi.waitFor(() => expect(pushes()).toBe(2));
 });
 
 test("服务器还不认识这张表：留着等，不跟服务器来回空转", async () => {

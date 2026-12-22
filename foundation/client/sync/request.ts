@@ -3,6 +3,8 @@ import type { SyncRequest } from "./sync-once.ts";
 
 /** 半死的网络会让请求一直挂着，后面的同步全堵住。 */
 const REQUEST_TIMEOUT_MS = 30_000;
+/** 服务器让等再久也最多等这么久，不然写错一个数，这台设备就再也不同步了。 */
+const MAX_RETRY_AFTER_MS = 3_600_000;
 
 /** 服务器不认这个令牌。重试没有用，等人来改。 */
 export class RefusedError extends Error {
@@ -12,13 +14,21 @@ export class RefusedError extends Error {
   }
 }
 
-/** 连不上，或服务器一时答不了。过一会儿再试。 */
+/** 没连上服务器。过一会儿再试。 */
 export class UnreachableError extends Error {
-  readonly retryAfterMs: number | undefined;
-  constructor(message: string, retryAfterMs?: number) {
+  constructor(message: string) {
     super(message);
     this.name = "UnreachableError";
-    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** 连上了，但服务器回了错误码。也会再试，不过要让人看到码：地址填错、服务器出错，看网络是看不出来的。 */
+export class ServerFailedError extends Error {
+  readonly retryAfterMs: number | undefined;
+  constructor(response: Response) {
+    super(`服务器回了 ${response.status}`);
+    this.name = "ServerFailedError";
+    this.retryAfterMs = readRetryAfter(response);
   }
 }
 
@@ -35,7 +45,7 @@ export function createServerRequests({ baseUrl, token }: Connection): ServerRequ
       throw new UnreachableError(`连不上服务器：${String(error)}`);
     });
     if (response.status === 401) throw new RefusedError();
-    if (!response.ok) throw new UnreachableError(`服务器回了 ${response.status}`, readRetryAfter(response));
+    if (!response.ok) throw new ServerFailedError(response);
     return response;
   };
 
@@ -58,5 +68,5 @@ export function createServerRequests({ baseUrl, token }: Connection): ServerRequ
 
 function readRetryAfter(response: Response): number | undefined {
   const seconds = Number(response.headers.get("Retry-After"));
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : undefined;
 }

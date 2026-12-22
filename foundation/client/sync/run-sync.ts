@@ -1,16 +1,21 @@
 import { liveQuery } from "dexie";
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { ZodError } from "zod";
 import { type LedgerNotice, ledgerNoticeSchema } from "#core/sync-protocol.ts";
 import { onConnectionChange, readConnection } from "../connection.ts";
 import type { LocalDb } from "../local-db.ts";
-import { createServerRequests, RefusedError, UnreachableError } from "./request.ts";
+import { createServerRequests, RefusedError, ServerFailedError, UnreachableError } from "./request.ts";
 import { createSyncSchedule, type RunCause, type RunResult } from "./schedule.ts";
 import { createLedgerStream } from "./stream.ts";
-import { countOutbox, LedgerBehindError, syncOnce } from "./sync-once.ts";
+import { BadReplyError, countOutbox, LedgerBehindError, type SyncRequest, syncOnce } from "./sync-once.ts";
 
 export interface SyncState {
-  /** refused：令牌不对；behind：服务器的账本比本机读过的还短。这两种都停下等人。 */
-  phase: "idle" | "syncing" | "offline" | "refused" | "behind";
+  /**
+   * offline：没连上；failed：连上了但没同步成，原因在 failure。这两种会自己再试。
+   * refused：令牌不对；behind：服务器的账本比本机读过的还短。这两种停下等人。
+   */
+  phase: "idle" | "syncing" | "offline" | "failed" | "refused" | "behind";
+  failure: string | null;
   waiting: number;
   blocked: number;
   lastSyncedAt: string | null;
@@ -26,7 +31,7 @@ export interface RunningSync {
 
 /** 让这个本机库跟服务器保持一致，直到 stop。 */
 export function startSync(db: LocalDb): RunningSync {
-  let state: SyncState = { phase: "idle", waiting: 0, blocked: 0, lastSyncedAt: null };
+  let state: SyncState = { phase: "idle", failure: null, waiting: 0, blocked: 0, lastSyncedAt: null };
   const listeners = new Set<() => void>();
   const setState = (change: Partial<SyncState>) => {
     state = { ...state, ...change };
@@ -63,7 +68,8 @@ export function startSync(db: LocalDb): RunningSync {
     notice !== null &&
     (await countOutbox(db)).waiting === 0 &&
     (await db.readState("ledgerId")) === notice.ledgerId &&
-    ((await db.readState("cursor")) ?? 0) >= notice.latestSeq;
+    // 要正好相等。本机的数更大，说明账本变短了，得走一遍同步才报得出来
+    (await db.readState("cursor")) === notice.latestSeq;
 
   const run = async ({ reason }: RunCause): Promise<RunResult> => {
     if ((reason === "bump" || reason === "reconnect") && (await isCaughtUp())) {
@@ -71,9 +77,15 @@ export function startSync(db: LocalDb): RunningSync {
       return { ok: true };
     }
     const used = requests;
+    const request: SyncRequest = async (path, body) => {
+      const reply = await used.request(path, body);
+      // 等的时候连接改过了：旧服务器迟到的回应不能写进本机
+      if (used !== requests) throw new Error("连接改过了，这份回应作废");
+      return reply;
+    };
     setState({ phase: "syncing" });
     try {
-      await syncOnce({ db, request: used.request });
+      await syncOnce({ db, request });
       setState({ phase: "idle", lastSyncedAt: new Date().toISOString() });
       return { ok: true };
     } catch (error) {
@@ -81,9 +93,13 @@ export function startSync(db: LocalDb): RunningSync {
       if (used !== requests) return { ok: false };
       if (error instanceof RefusedError) return waitForPerson("refused");
       if (error instanceof LedgerBehindError) return waitForPerson("behind");
-      if (!(error instanceof UnreachableError)) console.error("同步出错：", error);
-      setState({ phase: "offline" });
-      return { ok: false, retryAfterMs: error instanceof UnreachableError ? error.retryAfterMs : undefined };
+      if (error instanceof UnreachableError) {
+        setState({ phase: "offline" });
+        return { ok: false };
+      }
+      console.error("同步出错：", error);
+      setState({ phase: "failed", failure: describeFailure(error) });
+      return { ok: false, retryAfterMs: error instanceof ServerFailedError ? error.retryAfterMs : undefined };
     }
   };
 
@@ -140,6 +156,14 @@ export function startSync(db: LocalDb): RunningSync {
       schedule.dispose();
     },
   };
+}
+
+function describeFailure(error: unknown): string {
+  if (error instanceof ServerFailedError) return error.message;
+  if (error instanceof BadReplyError || error instanceof ZodError) {
+    return "服务器的回应看不懂，可能两边版本差得太多";
+  }
+  return "本机的数据读写不了，可能是空间满了";
 }
 
 export const RunningSyncContext = createContext<RunningSync | null>(null);

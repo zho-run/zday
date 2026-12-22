@@ -5,8 +5,8 @@
 
 export const WRITE_DEBOUNCE_MS = 300;
 /**
- * 回前台 / 冷启动的防抖。它只用来合并同一拍里的多路恢复事件
- *（visibilitychange / focus / pageshow / Capacitor appStateChange），不用来等更多写入。
+ * 回前台 / 冷启动的防抖。它只用来合并同一拍里的几路恢复事件（现在接了 visibilitychange 和 online，
+ * 套上手机外壳后还会有它自己的），不用来等更多写入。
  *
  * **刻意不取 0**：取 0 会让第二路事件在首轮运行中被 fire() 拦截、记成 rerun，本轮结束后再补跑
  * 一整轮同步——跨太平洋链路上那是白白多花一个来回。50ms 足够合并同一拍，又省下 250ms。
@@ -179,6 +179,11 @@ export function createSyncSchedule(deps: SyncScheduleDeps): SyncSchedule {
             retryReason = meta.reason;
             retryFlushAttempted = meta.reason === "flush";
             armRetry(result?.retryAfterMs);
+            // 运行途中定下的防抖还没到点：它不看退避，到点就会穿过去。改走下面的补跑，按退避的规矩重新安排
+            if (debounceTimer || maxWaitTimer) {
+              clearPendingTimers();
+              rerunGeneration = runGeneration;
+            }
           }
         }
         if (stillCurrent && rerunGeneration === runGeneration) {
