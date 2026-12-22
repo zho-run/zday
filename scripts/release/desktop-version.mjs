@@ -1,4 +1,5 @@
 // 发布号（8 位 YYMMDDNN）变成 Windows 安装包的版本号（YY.MMDD.NN），打印成 tauri 的合并配置。
+// 网页要先单独构建好：打包那一步带着签名私钥，不让它再去跑网页的构建依赖。
 // 用法：node scripts/release/desktop-version.mjs 26122301 > version.json && tauri build --config version.json
 import { fileURLToPath } from "node:url";
 
@@ -9,5 +10,7 @@ export function toDesktopVersion(code) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  console.log(JSON.stringify({ version: toDesktopVersion(process.argv[2]) }));
+  console.log(
+    JSON.stringify({ version: toDesktopVersion(process.argv[2]), build: { beforeBuildCommand: null } }),
+  );
 }

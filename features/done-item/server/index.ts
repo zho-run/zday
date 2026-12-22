@@ -1,8 +1,12 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { editTimeSchema } from "#core/edit-time.ts";
 import type { FeatureServer } from "#foundation/server/feature-server.ts";
 import { doneItemId, doneItemTable } from "../define.ts";
+
+/** 200 条、每条都写满，按每字 6 字节（JSON 转义）也够。 */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 const itemSchema = z
   .object({
@@ -49,7 +53,7 @@ export const doneItemServer: FeatureServer = {
     )`,
   ],
   routes: (context) =>
-    new Hono().post("/", async (c) => {
+    new Hono().post("/", bodyLimit({ maxSize: MAX_BODY_BYTES }), async (c) => {
       // 整批先校验完再写：写了一半才退回，对方不知道哪些进去了
       const submission = submissionSchema.safeParse(await c.req.json().catch(() => null));
       if (!submission.success) {

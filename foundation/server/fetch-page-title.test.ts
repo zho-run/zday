@@ -195,6 +195,14 @@ test.each([
   expect(await readPage(page(body, { "Content-Encoding": encoding }))).toBe("压过的");
 });
 
+test("网页里塞几十万个空白也卡不住服务器", async () => {
+  // 写坏时这几个网页各要几十秒到几分钟，一个都等不到
+  const blank = " ".repeat(300_000);
+  for (const html of [`<meta charset=${blank}`, `<meta charset="${blank}`, `<meta charset${blank}`]) {
+    expect(await readPage(page(html))).toBeNull();
+  }
+}, 5_000);
+
 const HUGE = `${" ".repeat(600 * 1024)}<title>埋得太深</title>`;
 test.each([
   ["原样发的大网页", HUGE, {}],

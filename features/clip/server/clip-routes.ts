@@ -8,9 +8,17 @@ import { clipTable, MAX_CLIP_LENGTH } from "../define.ts";
 /** 最长的一条按每字最多 6 字节（JSON 转义）也够。 */
 const MAX_BODY_BYTES = 1024 * 1024;
 
+/** 服务器自己递来的（月报）编号带这个开头。外部程序占不了，不然真的那份会被当成收过了。 */
+export const DELIVERED_PREFIX = "delivered/";
+
 const newClipSchema = z.object({
   /** 带上自己的编号，重复提交就只有一条。 */
-  id: z.string().min(1).max(200).optional(),
+  id: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((id) => !id.startsWith(DELIVERED_PREFIX), `不能用 ${DELIVERED_PREFIX} 开头`)
+    .optional(),
   text: z
     .string()
     .max(MAX_CLIP_LENGTH)

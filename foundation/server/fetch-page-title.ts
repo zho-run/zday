@@ -168,11 +168,14 @@ async function readStart(response: IncomingMessage): Promise<Buffer | null> {
   return Buffer.concat(chunks).subarray(0, MAX_BYTES);
 }
 
-/** 不少中文网站还是 GBK。响应头里写的优先，再看网页自己怎么说。 */
+/**
+ * 不少中文网站还是 GBK。响应头里写的优先，再看网页自己怎么说。
+ * 正则里不许有两个挨着的 `\s*`：碰上几十万个空白，会让整个服务器停住几分钟，超时也掐不断。
+ */
 function decodePage(body: Buffer, contentType: string): string {
   const declared =
     /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1] ??
-    /<meta\s[^<>]*?charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(body.toString("latin1"))?.[1];
+    /<meta\s[^<>]*?charset\s*=\s*(?:["']\s*)?([\w.:-]+)/i.exec(body.toString("latin1"))?.[1];
   try {
     return new TextDecoder(declared ?? "utf-8").decode(body);
   } catch {

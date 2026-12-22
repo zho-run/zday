@@ -13,6 +13,7 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# 别人写的 action 钉在提交号上：这里有写权限和签名密钥，标签是能被挪走的
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -29,7 +30,7 @@ jobs:
         with:
           fetch-depth: 0 # 要全部 tag 才数得出今天发到第几个
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
       - uses: actions/setup-node@v5
@@ -69,7 +70,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
       - uses: actions/setup-node@v5
@@ -79,7 +80,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           # 默认要装的 tools 包已经从仓库撤下，会直接失败
           packages: ""
@@ -122,7 +123,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
       - uses: actions/setup-node@v5
@@ -199,17 +200,21 @@ jobs:
             echo "::error::还没配签名密钥：tauri.conf.json 里的公钥还是占位，改好的文件要提交并推上来"
             exit 1
           fi
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
+      # 单独一步：打包那步带着签名私钥，不能让网页的构建依赖也看得到
+      - run: pnpm build
       - name: 打安装包
         env:
           CODE: ${{ needs.prepare.outputs.code }}

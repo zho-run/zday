@@ -75,6 +75,16 @@ test("别处递来的文字存成一条，递两遍也只有一条", () => {
   expect(clips()).toMatchObject([{ text: "月报", source: "agent", sourceLabel: "zday 月报" }]);
 });
 
+test("外部程序占不了月报的编号：先交一条同名的，真的那份照样收得到", async () => {
+  const delivered = { id: "usage-report-2026-12", text: "真月报", sourceLabel: "zday 月报" };
+  const fake = { text: "假的", sourceLabel: "zday 月报" };
+  expect((await post({ ...fake, id: delivered.id })).status).toBe(201);
+  clipServer.receiveText?.(context(), delivered);
+  const real = clips().find(({ text }) => text === "真月报");
+  expect((await post({ ...fake, id: real?.id })).status).toBe(400);
+  expect(clips()).toHaveLength(2);
+});
+
 const jobWith = (readTitle: typeof fetchPageTitle) => {
   const job = createLinkTitleJob(readTitle);
   return () => job.run(context());
@@ -149,4 +159,13 @@ test("链接改过的重取；取的那几秒里改了，旧网址的标题也�
   expect(titleOf(clip("moved"))).toBeNull();
   await run();
   expect(titleOf(clip("moved"))).toBe("third.example 的标题");
+});
+
+test("看着只能打开一次的链接不替用户先打开；名字里碰巧带 token 的照取", async () => {
+  save("magic", "https://a.example/login?token=abc");
+  save("reset", "https://a.example/password/reset/abc");
+  save("note", "https://a.example/explore/1?xsec_token=abc");
+  const readTitle = vi.fn<typeof fetchPageTitle>(async () => "标题");
+  await jobWith(readTitle)();
+  expect(readTitle.mock.calls.flat()).toEqual(["https://a.example/explore/1?xsec_token=abc"]);
 });

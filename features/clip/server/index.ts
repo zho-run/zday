@@ -1,6 +1,6 @@
 import type { FeatureServer } from "#foundation/server/feature-server.ts";
 import { clipTable } from "../define.ts";
-import { createClipRoutes } from "./clip-routes.ts";
+import { createClipRoutes, DELIVERED_PREFIX } from "./clip-routes.ts";
 import { createLinkTitleJob } from "./link-title-job.ts";
 
 export const clipServer: FeatureServer = {
@@ -8,7 +8,7 @@ export const clipServer: FeatureServer = {
   routes: createClipRoutes,
   jobs: [createLinkTitleJob()],
   receiveText: (context, { id, text, sourceLabel }) => {
-    context.addOnce(clipTable, { id, text, sourceLabel, source: "agent" });
+    context.addOnce(clipTable, { id: `${DELIVERED_PREFIX}${id}`, text, sourceLabel, source: "agent" });
   },
   migrations: [
     `CREATE TABLE clips (

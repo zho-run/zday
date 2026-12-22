@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 // Windows 外壳里配错了别处都不会红的几条。只读文件，没装 Rust 的机器也能跑。
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -78,4 +79,12 @@ test("Tauri 不退回 2.12 以前：那些版本打中文时窗口会卡死", ()
 test("外壳和页面用的 Tauri 版本对得上，不然打包工具直接退出、发版出不了包", () => {
   const [, pageVersion] = read("pnpm-lock.yaml").match(/'@tauri-apps\/api@(\d+\.\d+)\./);
   expect(pageVersion).toBe(`${shellMajor}.${shellMinor}`);
+});
+
+test("打安装包那一步不再跑网页构建：它带着签名私钥，构建依赖不该看得到", () => {
+  const printed = execFileSync("node", ["scripts/release/desktop-version.mjs", "26122301"], {
+    encoding: "utf8",
+  });
+  // null 是「去掉这一项」（JSON Merge Patch），不是没写
+  expect(JSON.parse(printed)).toEqual({ version: "26.1223.1", build: { beforeBuildCommand: null } });
 });
