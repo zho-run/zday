@@ -269,6 +269,33 @@ test("两个标签页同时在传：慢的那份回执不误报，也不盖住�
   expect(texts(await a.list(pebbleTable))).toEqual(["别处改的"]);
 });
 
+test("另一个标签页拉得比这份回执更远：跳过的那条会补拉回来", async () => {
+  const { a, b } = createTwoDevices();
+  for (let index = 0; index <= PAGE_LIMIT; index += 1) await b.save(pebbleTable, { text: String(index) });
+  await b.sync();
+  const { id } = await b.save(pebbleTable, { text: "原来的" });
+  const receipt = Promise.withResolvers<void>();
+  const changedElsewhere = Promise.withResolvers<void>();
+  let otherTab: Promise<unknown> | undefined;
+  // 第一页刚回来：这时存一条，由另一个标签页去传，它的回执卡在路上
+  a.onReply(async () => {
+    await a.save(pebbleTable, { id, text: "这台存的" });
+    a.onReply(async () => {
+      a.onReply(null);
+      await b.save(pebbleTable, { id, text: "别处改的" });
+      await b.sync();
+      changedElsewhere.resolve();
+      await receipt.promise;
+    });
+    otherTab = a.sync();
+    await changedElsewhere.promise;
+  });
+  await a.sync();
+  receipt.resolve();
+  await otherTab;
+  expect((await a.list(pebbleTable)).find((row) => row.id === id)?.text).toBe("别处改的");
+});
+
 test("拉取途中点了放弃：重新从头拉，一条不少", async () => {
   const { a, b } = createTwoDevices();
   const { id } = await a.save(pebbleTable, { text: "好的" });

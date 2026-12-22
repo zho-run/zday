@@ -1,0 +1,300 @@
+/* 从 design-system 拷来（提交 f8c500d），不在这里改。要改去那边改完再拷。 */
+/* =========================================================================
+   个人设计系统 · tokens.css
+   两层：底子层（全主题共用） + 主题层（每个主题各一份）。
+   用法：与 components.css 成对引入；<html data-theme="…"> 可选，
+   不设时默认蓝，并跟随系统 prefers-color-scheme 在浅/暗之间切换。
+   规范与主题清单见 README.md。
+   ========================================================================= */
+
+/* —— 底子层：所有主题共用，主题块不得覆盖 —— */
+:root {
+  /* 字体：西文在前、中文在后，逐字回退（Tinos 与 Times 等宽，供无 Times 的环境） */
+  --font-body: "Times New Roman", "Tinos", "LXGW WenKai Screen", "LXGW WenKai", "LXGW WenKai TC", "KaiTi", "STKaiti", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 字号阶梯（来自 run-track） */
+  --text-size-caption: 0.75rem;
+  --text-size-body: 1rem;
+  --text-size-h2: 1.125rem;
+  --text-size-stat: 1.375rem;
+  --text-size-h1: 1.5rem;
+  --text-size-stat-lg: 2rem;
+  --text-size-kpi: 2.5rem;
+  --text-size-display: 3.25rem;
+
+  /* 间距阶梯：4px 基数 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --space-9: 64px;
+
+  /* 圆角阶梯（来自 TimeData） */
+  --radius-ctl: 8px;
+  --radius-row: 12px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+
+  /* z-index 阶梯：只给全局浮层用 */
+  --z-dropdown: 30;
+  --z-backdrop: 40;
+  --z-modal: 50;
+  --z-top: 70;
+
+  /* 动效时长 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+}
+
+/* —— 主题层 · 默认蓝（暗）：取 TimeData 原值；也是不设 data-theme 时的默认 —— */
+:root,
+[data-theme="default-dark"] {
+  color-scheme: dark;
+
+  /* 中性底盘 */
+  --color-page: #0e1320;
+  --color-surface: #161d30;
+  --color-surface-elevated: #1b2336;
+  --color-surface-hover: #1e273d;
+
+  /* 文字三档：ink 正文 / ink-2 次要说明 / ink-3 占位与元信息 */
+  --color-ink: #e8edf6;
+  --color-ink-2: #aab4c8;
+  --color-ink-3: #8b94a8;
+
+  /* 弹层遮罩（用 color-mix 派生透明度） */
+  --color-backdrop: #000000;
+
+  /* 单一动作色 */
+  --color-accent: #4f9bf5;
+  --color-accent-strong: #3b82f6;
+  --color-accent-soft: #1b2740;
+  --color-accent-ink: #8fbdf8;
+  --color-accent-contrast: #0e1320; /* 实心 accent 上的文字；TimeData 原为 #fff（对比 2.86，不达标） */
+
+  /* 状态色 */
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+
+  /* 边框 */
+  --color-border: #2b344e;
+  --color-border-strong: #3a4668;
+  --color-border-hairline: rgba(255, 255, 255, 0.08);
+
+  /* 滚动条 */
+  --color-scrollbar-thumb: #3a4668;
+  --color-scrollbar-thumb-hover: #4d5a80;
+
+  /* 身份色 9 支：只区分用户内容（项目/标签），色相避开 accent 与状态色（见 TimeData ADR 0026） */
+  --color-tint-1: #fb923c;
+  --color-tint-2: #a3e635;
+  --color-tint-3: #4ade80;
+  --color-tint-4: #2dd4bf;
+  --color-tint-5: #38bdf8;
+  --color-tint-6: #818cf8;
+  --color-tint-7: #e879f9;
+  --color-tint-8: #f472b6;
+  --color-tint-9: #fda4af;
+
+  /* 柔和高度：只用于卡片等大表面 */
+  --shadow-elev1: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.16);
+  --shadow-elev2: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+/* —— 主题层 · 默认蓝（浅）：与暗色同一色相体系，accent 与身份色加深到对白底 ≥ 4.5 —— */
+/* 显式选用 */
+[data-theme="default-light"] {
+  color-scheme: light;
+  --color-page: #eef1f6;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #fbfcfe;
+  --color-surface-hover: #e9eef5;
+  --color-ink: #172033;
+  --color-ink-2: #475369;
+  --color-ink-3: #5d687c;
+  --color-backdrop: #0e1320;
+  --color-accent: #1f65d6;
+  --color-accent-strong: #1952b0;
+  --color-accent-soft: #e2ecfb;
+  --color-accent-ink: #1952b0;
+  --color-accent-contrast: #ffffff;
+  --color-ok: #0b7650;
+  --color-warn: #9a5800;
+  --color-danger: #c4313a;
+  --color-border: #d5dbe5;
+  --color-border-strong: #b6c0cf;
+  --color-border-hairline: rgba(15, 23, 42, 0.08);
+  --color-scrollbar-thumb: #c3cbd8;
+  --color-scrollbar-thumb-hover: #a5b0c1;
+  --color-tint-1: #c2410c;
+  --color-tint-2: #4d7c0f;
+  --color-tint-3: #15803d;
+  --color-tint-4: #0f766e;
+  --color-tint-5: #0369a1;
+  --color-tint-6: #4f46e5;
+  --color-tint-7: #a21caf;
+  --color-tint-8: #be185d;
+  --color-tint-9: #d6204a;
+  --shadow-elev1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --shadow-elev2: 0 8px 30px rgba(15, 23, 42, 0.12);
+}
+
+/* 不设 data-theme 且系统为浅色时：与上一块取值完全相同（测试强制一致） */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --color-page: #eef1f6;
+    --color-surface: #ffffff;
+    --color-surface-elevated: #fbfcfe;
+    --color-surface-hover: #e9eef5;
+    --color-ink: #172033;
+    --color-ink-2: #475369;
+    --color-ink-3: #5d687c;
+    --color-backdrop: #0e1320;
+    --color-accent: #1f65d6;
+    --color-accent-strong: #1952b0;
+    --color-accent-soft: #e2ecfb;
+    --color-accent-ink: #1952b0;
+    --color-accent-contrast: #ffffff;
+    --color-ok: #0b7650;
+    --color-warn: #9a5800;
+    --color-danger: #c4313a;
+    --color-border: #d5dbe5;
+    --color-border-strong: #b6c0cf;
+    --color-border-hairline: rgba(15, 23, 42, 0.08);
+    --color-scrollbar-thumb: #c3cbd8;
+    --color-scrollbar-thumb-hover: #a5b0c1;
+    --color-tint-1: #c2410c;
+    --color-tint-2: #4d7c0f;
+    --color-tint-3: #15803d;
+    --color-tint-4: #0f766e;
+    --color-tint-5: #0369a1;
+    --color-tint-6: #4f46e5;
+    --color-tint-7: #a21caf;
+    --color-tint-8: #be185d;
+    --color-tint-9: #d6204a;
+    --shadow-elev1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.06);
+    --shadow-elev2: 0 8px 30px rgba(15, 23, 42, 0.12);
+  }
+}
+
+/* —— 主题层 · 三国金（暗，固定）：取自 sanguo-appearance-graph；暖黑底、金色强调 —— */
+/* 调整：ink-3 #6f6a5d→#8a867c、danger #d45445→#d45647（补对比度）；
+   warn 改偏橙 #e8893a 以避开金色 accent；tint-1 橙→蓝 #60a5fa 以避开 accent 色相 */
+[data-theme="sanguo-gold"] {
+  color-scheme: dark;
+  --color-page: #0d0e0c;
+  --color-surface: #161613;
+  --color-surface-elevated: #221f19;
+  --color-surface-hover: #2a261f;
+  --color-ink: #ebe4d2;
+  --color-ink-2: #a39c89;
+  --color-ink-3: #8a867c;
+  --color-backdrop: #000000;
+  --color-accent: #c9a45c;
+  --color-accent-strong: #d8b46c;
+  --color-accent-soft: #2a2416;
+  --color-accent-ink: #e0c27e;
+  --color-accent-contrast: #15130e;
+  --color-ok: #8fbf7a;
+  --color-warn: #e8893a;
+  --color-danger: #d45647;
+  --color-border: #35322a;
+  --color-border-strong: #4a463b;
+  --color-border-hairline: rgba(235, 228, 210, 0.08);
+  --color-scrollbar-thumb: #4a463b;
+  --color-scrollbar-thumb-hover: #5c574a;
+  --color-tint-1: #60a5fa;
+  --color-tint-2: #a3e635;
+  --color-tint-3: #4ade80;
+  --color-tint-4: #2dd4bf;
+  --color-tint-5: #38bdf8;
+  --color-tint-6: #818cf8;
+  --color-tint-7: #e879f9;
+  --color-tint-8: #f472b6;
+  --color-tint-9: #fda4af;
+  --shadow-elev1: inset 0 1px 0 rgba(235, 228, 210, 0.04), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-elev2: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* —— 主题层 · drumgen 橙（暗，固定）：取自 drumgen；中性冷黑底、橙色强调 —— */
+/* 调整：tint-1 橙→紫 #a78bfa 以避开 accent 色相；accent-strong 用原 accent-2（悬停变亮） */
+[data-theme="drumgen-orange"] {
+  color-scheme: dark;
+  --color-page: #0e1014;
+  --color-surface: #15181e;
+  --color-surface-elevated: #1c2027;
+  --color-surface-hover: #262b34;
+  --color-ink: #e8eaed;
+  --color-ink-2: #b3bac5;
+  --color-ink-3: #8b94a3;
+  --color-backdrop: #000000;
+  --color-accent: #ff6b3d;
+  --color-accent-strong: #ff8a63;
+  --color-accent-soft: #2a1a14;
+  --color-accent-ink: #ff8a63;
+  --color-accent-contrast: #1b0f0a;
+  --color-ok: #8fe3b5;
+  --color-warn: #f5b83d;
+  --color-danger: #ff6b6b;
+  --color-border: #2c313b;
+  --color-border-strong: #3a404b;
+  --color-border-hairline: rgba(255, 255, 255, 0.07);
+  --color-scrollbar-thumb: #3a404b;
+  --color-scrollbar-thumb-hover: #4a5260;
+  --color-tint-1: #a78bfa;
+  --color-tint-2: #a3e635;
+  --color-tint-3: #4ade80;
+  --color-tint-4: #2dd4bf;
+  --color-tint-5: #38bdf8;
+  --color-tint-6: #818cf8;
+  --color-tint-7: #e879f9;
+  --color-tint-8: #f472b6;
+  --color-tint-9: #fda4af;
+  --shadow-elev1: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.2);
+  --shadow-elev2: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* —— 主题层 · 马拉松米纸（浅，固定）：取自 sz-marathon-toy 浅色；暖米纸底、深海军蓝字 —— */
+/* 调整：ink-3 #7c879a→#666f7e、accent #2a78d6→#2976d2（补对比度）；身份色沿用默认蓝浅色 */
+[data-theme="marathon-paper"] {
+  color-scheme: light;
+  --color-page: #f6f2ea;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #fffdf9;
+  --color-surface-hover: #efe9dd;
+  --color-ink: #10213a;
+  --color-ink-2: #4b5a70;
+  --color-ink-3: #666f7e;
+  --color-backdrop: #10213a;
+  --color-accent: #2976d2;
+  --color-accent-strong: #1f62b5;
+  --color-accent-soft: #e4eefa;
+  --color-accent-ink: #1f62b5;
+  --color-accent-contrast: #ffffff;
+  --color-ok: #2f7d4f;
+  --color-warn: #9a5a00;
+  --color-danger: #c0392b;
+  --color-border: #e9e2d5;
+  --color-border-strong: #d3c9b6;
+  --color-border-hairline: rgba(16, 33, 58, 0.08);
+  --color-scrollbar-thumb: #d8cfbe;
+  --color-scrollbar-thumb-hover: #c2b7a2;
+  --color-tint-1: #c2410c;
+  --color-tint-2: #4d7c0f;
+  --color-tint-3: #15803d;
+  --color-tint-4: #0f766e;
+  --color-tint-5: #0369a1;
+  --color-tint-6: #4f46e5;
+  --color-tint-7: #a21caf;
+  --color-tint-8: #be185d;
+  --color-tint-9: #d6204a;
+  --shadow-elev1: 0 1px 2px rgba(16, 33, 58, 0.05), 0 8px 24px -12px rgba(16, 33, 58, 0.18);
+  --shadow-elev2: 0 12px 32px -8px rgba(16, 33, 58, 0.22);
+}

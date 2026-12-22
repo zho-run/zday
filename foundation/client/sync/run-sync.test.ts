@@ -20,15 +20,21 @@ let offline = false;
 /** 发出去的请求；想让哪个晚点回来，就在这里换掉它。 */
 const fetchApp = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 
+let app: Hono;
+const createTestApp = () => {
+  const next = new Hono();
+  next.use("*", requireToken("right"));
+  next.route("/api/sync", createSyncRoutes(store));
+  return next;
+};
+
 beforeEach(() => {
   // 只假装时钟，不动 setImmediate：假的 IndexedDB 靠它往前走
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   offline = false;
   db = new LocalDb({ tables: [pebbleTable], name: `run-sync-${++dbCount}` });
   store = createRowStore(openDatabase(":memory:"), [pebbleTable], [pebbleServer]);
-  const app = new Hono();
-  app.use("*", requireToken("right"));
-  app.route("/api/sync", createSyncRoutes(store));
+  app = createTestApp();
   fetchApp.mockReset();
   fetchApp.mockImplementation(async (url, { signal: _, ...init }) => {
     if (offline) throw new TypeError("Failed to fetch");
@@ -116,6 +122,16 @@ test("改对令牌之后，旧令牌迟到的「不认」不会把同步又停�
   await saveRow(db, pebbleTable, { text: "一" });
   await vi.waitFor(() => expect(store.latestSeq()).toBe(1));
   expect(sync.getState().phase).toBe("idle");
+});
+
+test("服务器还不认识这张表：留着等，不跟服务器来回空转", async () => {
+  store = createRowStore(openDatabase(":memory:"), [], []);
+  app = createTestApp();
+  await saveRow(db, pebbleTable, { text: "先存着" });
+  sync = startSync(db);
+  await settle();
+  expect(sync.getState()).toMatchObject({ phase: "idle", waiting: 1 });
+  expect(fetchApp.mock.calls.length).toBeLessThan(10);
 });
 
 test("断网后没东西要传：网络回来，状态也跟着回来", async () => {

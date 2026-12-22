@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { SyncRow } from "#core/sync-table.ts";
 
 export interface RowRange {
@@ -19,9 +20,17 @@ export interface ClientTidyContext {
 }
 export type ClientTidy = (context: ClientTidyContext, incoming: SyncRow) => Promise<void>;
 
+export interface FeaturePage {
+  path: string;
+  title: string;
+  inNav: boolean;
+  Component: ComponentType;
+}
+
 /** 一个功能在网页这边交的东西。 */
 export interface FeatureClient {
   id: string;
   /** 哪张表存下后要整理。 */
   tidy?: Readonly<Record<string, ClientTidy>>;
+  page?: FeaturePage;
 }

@@ -250,6 +250,7 @@ export function createRowStore(
   const tellIfAdvanced = <Result>(write: () => Result): Result => {
     const before = ledger.latestSeq();
     const result = write();
+    // 没往前走就不出声。不然设备推来不认识的表，通知又引它再推，两边一直空转
     if (ledger.latestSeq() > before) for (const listener of listeners) listener();
     return result;
   };

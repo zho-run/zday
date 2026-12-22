@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { ledgerNoticeSchema } from "#core/sync-protocol.ts";
 import { readAccessToken } from "#foundation/server/access.ts";
 import { openDatabase } from "#foundation/server/database.ts";
@@ -44,7 +44,13 @@ test("忘了配令牌就不启动，只有本机开发能明说不要", () => {
 });
 
 test("有人传了改动，开着通道的都收到一声；断开的不再留着", async () => {
-  const { app, store } = setup();
+  const { store } = setup();
+  const stopped = vi.fn();
+  const onAdvance = (listener: () => void) => {
+    const stop = store.onAdvance(listener);
+    return () => stopped(stop());
+  };
+  const app = createApp({ store: { ...store, onAdvance }, token: "secret" });
   const stream = await app.request("/api/sync/stream", { headers });
   const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
   const readMessage = async () => {
@@ -57,7 +63,9 @@ test("有人传了改动，开着通道的都收到一声；断开的不再留�
   expect(await readMessage()).toEqual(["bump", 1]);
   store.writeServerFields("pebbles", "a", { badge: "补的" });
   expect(await readMessage()).toEqual(["bump", 2]);
+  expect(stopped).not.toHaveBeenCalled();
   await reader.cancel();
+  await vi.waitFor(() => expect(stopped).toHaveBeenCalled());
 });
 
 test("内容不成样子的请求回 400，不落库", async () => {

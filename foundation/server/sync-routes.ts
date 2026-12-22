@@ -34,14 +34,10 @@ export function createSyncRoutes(store: RowStore): Hono {
       };
       const stopListening = store.onAdvance(() => void send("bump").catch(() => undefined));
       stream.onAbort(stopListening);
-      try {
-        await send("hello");
-        while (!stream.aborted) {
-          await stream.sleep(HEARTBEAT_MS);
-          await stream.write(": ping\n\n");
-        }
-      } finally {
-        stopListening();
+      await send("hello");
+      while (!stream.aborted) {
+        await stream.sleep(HEARTBEAT_MS);
+        await stream.write(": ping\n\n");
       }
     });
   });
