@@ -166,13 +166,17 @@ test("落库的和发来的一样，就不用再带回去", () => {
   expect(push(change).outcomes[0]?.current).toBeUndefined();
 });
 
-test("同一批重发，回执原样返回，账本不动", () => {
+test("同一批重发：不再落库，结果照旧；账本位置和那几行的样子说的是现在", () => {
   const request = { requestId: "同一批-0001", changes: [upsert("a", "02:00")] };
-  const first = store.push(request, NOW);
-  push(upsert("b", "02:00"));
-  const seqBefore = store.latestSeq();
-  expect(store.push(request, NOW)).toEqual(first);
-  expect(store.latestSeq()).toBe(seqBefore);
+  expect(store.push(request, NOW)).toMatchObject({ latestSeq: 1, appliedCount: 1 });
+  push(upsert("a", "03:00", { text: "别处改的" }));
+  expect(store.push(request, NOW)).toMatchObject({
+    latestSeq: 2,
+    appliedCount: 0,
+    outcomes: [{ result: "applied", current: { row: { text: "别处改的" } } }],
+  });
+  expect(store.latestSeq()).toBe(2);
+  expect(replaced()).toMatchObject([{ reason: "edited" }]);
 });
 
 test("换了编号重发同样的内容，不当成输掉的编辑留底", () => {
@@ -199,6 +203,29 @@ test("分页取全，不重不漏", () => {
   expect(seen).toHaveLength(1201);
   expect(new Set(seen).size).toBe(1201);
   expect(cursors).toEqual([0, 500, 1000, 1201]);
+});
+
+test("一页太大就先发一部分，接着拉得完；单独一条再长也发得出去", () => {
+  const long = "长".repeat(600_000);
+  push(upsert("a", "02:00", { note: long }), upsert("b", "02:00", { note: long }), upsert("c", "02:00"));
+  const first = pull(0);
+  expect(first).toMatchObject({ hasMore: true, nextSince: 1, rows: [{ id: "a" }] });
+  expect(pull(first.nextSince)).toMatchObject({
+    hasMore: false,
+    nextSince: 3,
+    rows: [{ id: "b" }, { id: "c" }],
+  });
+});
+
+test.each([
+  [
+    "schema 里有、columns 里漏了",
+    { columns: { text: { column: "text" }, badge: { column: "badge_text" } } },
+    /note/,
+  ],
+  ["serverOnly 写错了名字", { serverOnly: ["bagde"] }, /bagde/],
+])("表声明对不上（%s）：不启动，不悄悄丢字段", (_, mistake, named) => {
+  expect(() => createRowStore(db, [{ ...pebbleTable, ...mistake }], [pebbleServer])).toThrow(named);
 });
 
 test("留底满 30 天才清", () => {

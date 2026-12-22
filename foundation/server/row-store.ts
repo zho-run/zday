@@ -17,6 +17,8 @@ import { openTableAccess, type TableAccess } from "./table-access.ts";
 
 const DAY_MS = 86_400_000;
 const RECEIPT_KEPT_MS = DAY_MS;
+/** 一页大约这么多字就先发。条数不多但都是长文时，太大的一页在手机上传不完，会一直卡在同一页。 */
+const PAGE_CHARS = 1_000_000;
 const REPLACED_KEPT_MS = 30 * DAY_MS;
 
 type ReplacedReason = "edited" | "deleted" | "trimmed" | "late";
@@ -186,9 +188,18 @@ export function createRowStore(
   });
 
   const push = db.transaction((request: PushRequest, at: Date): PushResponse => {
-    const receipt = selectReceipt.get(request.requestId) as string | undefined;
-    if (receipt !== undefined) return JSON.parse(receipt) as PushResponse;
     const now = at.toISOString();
+    const answer = (settled: readonly PushOutcome[], appliedCount: number): PushResponse => ({
+      ledgerId: ledger.ledgerId,
+      serverTime: now,
+      latestSeq: ledger.latestSeq(),
+      appliedCount,
+      outcomes: settled.map((outcome, index) => addCurrent(request.changes[index] as PushChange, outcome)),
+    });
+    // 重发的不再落库，但账本位置和各行的样子都按现在的说：设备这时可能已经读到更后面了
+    const receipt = selectReceipt.get(request.requestId) as string | undefined;
+    if (receipt !== undefined) return answer(JSON.parse(receipt) as PushOutcome[], 0);
+
     const settled = request.changes.map((change): PushOutcome => {
       try {
         return applyChange(change, now);
@@ -198,39 +209,32 @@ export function createRowStore(
         return { table: change.table, id: change.id, result: "rejected", reason: "invalid" };
       }
     });
-    const outcomes = settled.map((outcome, index) =>
-      addCurrent(request.changes[index] as PushChange, outcome),
-    );
-    const response: PushResponse = {
-      ledgerId: ledger.ledgerId,
-      serverTime: now,
-      latestSeq: ledger.latestSeq(),
-      appliedCount: outcomes.filter(({ result }) => result === "applied").length,
-      outcomes,
-    };
     pruneReceipts.run(new Date(at.getTime() - RECEIPT_KEPT_MS).toISOString());
-    saveReceipt.run(request.requestId, JSON.stringify(response), now);
-    return response;
+    saveReceipt.run(request.requestId, JSON.stringify(settled), now);
+    return answer(settled, settled.filter(({ result }) => result === "applied").length);
   });
 
   const pull = db.transaction((since: number, limit: number, now: Date): PullResponse => {
     const latestSeq = ledger.latestSeq();
     const found = ledger.listSince(since, limit + 1);
-    const page = found.slice(0, limit);
-    const hasMore = found.length > limit;
-    return {
-      ledgerId: ledger.ledgerId,
-      serverTime: now.toISOString(),
-      latestSeq,
-      hasMore,
-      nextSince: hasMore ? (page.at(-1)?.seq ?? since) : latestSeq,
-      rows: page.flatMap(({ table, id }) => {
-        // 已经拆掉的功能，表还在库里，但不再往外发
-        const access = accessByTable.get(table);
-        const row = access ? readServerRow(access, id) : null;
-        return row ? [row] : [];
-      }),
-    };
+    const rows: ServerRow[] = [];
+    let chars = 0;
+    let nextSince = latestSeq;
+    let hasMore = false;
+    for (const [index, { seq, table, id }] of found.entries()) {
+      // 已经拆掉的功能，表还在库里，但不再往外发
+      const access = accessByTable.get(table);
+      const row = access ? readServerRow(access, id) : null;
+      chars += row ? JSON.stringify(row).length : 0;
+      if (index === limit || (rows.length > 0 && chars > PAGE_CHARS)) {
+        hasMore = true;
+        break;
+      }
+      if (row) rows.push(row);
+      nextSince = seq;
+    }
+    if (!hasMore) nextSince = latestSeq;
+    return { ledgerId: ledger.ledgerId, serverTime: now.toISOString(), latestSeq, hasMore, nextSince, rows };
   });
 
   const writeServerFields = db.transaction((table: string, id: string, fields: Record<string, unknown>) => {

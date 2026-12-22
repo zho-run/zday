@@ -1,4 +1,5 @@
-import type { SyncRow, SyncTable } from "#core/sync-table.ts";
+import type { ZodObject } from "zod";
+import { type SyncRow, type SyncTable, syncRowShape } from "#core/sync-table.ts";
 import type { Database } from "./database.ts";
 
 /** 一张同步表的读写：代码里的字段名和库里的列名，只在这里互相换。 */
@@ -13,7 +14,20 @@ export interface TableAccess {
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** 加字段要在 schema、columns、建表步骤各写一遍。漏了 columns，落库时会悄悄丢掉它，所以开库就对一遍。 */
+function checkColumns({ name, schema, columns, serverOnly }: SyncTable): void {
+  const declared = Object.keys((schema as unknown as ZodObject).shape);
+  const mapped = [...Object.keys(syncRowShape), ...Object.keys(columns)];
+  const mismatched = [
+    ...declared.filter((field) => !mapped.includes(field)),
+    ...mapped.filter((field) => !declared.includes(field)),
+    ...serverOnly.filter((field) => !(field in columns)),
+  ];
+  if (mismatched.length > 0) throw new Error(`表 ${name} 的声明对不上：${mismatched.join("、")}`);
+}
+
 export function openTableAccess(db: Database, table: SyncTable): TableAccess {
+  checkColumns(table);
   const mappings = [
     { field: "id", column: "id", json: false },
     { field: "createdAt", column: "created_at", json: false },

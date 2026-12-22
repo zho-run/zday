@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { PAGE_LIMIT } from "#core/sync-protocol.ts";
+import { PAGE_LIMIT, type PushResponse } from "#core/sync-protocol.ts";
 import { type Pebble, pebbleTable } from "#foundation/testing/toy-tables.ts";
 import { createTwoDevices } from "#foundation/testing/two-devices.ts";
 import { LocalDb } from "../local-db.ts";
@@ -7,6 +7,10 @@ import { listRows } from "../rows.ts";
 import { discardBlocked, LedgerBehindError } from "./sync-once.ts";
 
 const texts = (rows: Pebble[]) => rows.map(({ text }) => text);
+const rejectAll = (reply: PushResponse) => ({
+  ...reply,
+  outcomes: reply.outcomes.map(({ table, id }) => ({ table, id, result: "rejected" })),
+});
 
 test("上传途中又改了：新内容不丢，下一轮补传", async () => {
   const { a, b } = createTwoDevices();
@@ -98,6 +102,46 @@ test("服务器从旧备份恢复了：停住报错，本机一个字不动", as
   expect(await a.db.rows.toArray()).toEqual(before);
 });
 
+test("账本变短停下之后，放弃不收的改动也不会让它绕过去", async () => {
+  const { a, serverDb } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "一" });
+  await a.save(pebbleTable, { text: "二" });
+  await a.sync();
+  await a.save(pebbleTable, { id, note: "撞约束" });
+  expect(await a.sync()).toMatchObject({ blocked: 1 });
+  serverDb().exec("DELETE FROM ledger WHERE seq > 1");
+  await expect(a.sync()).rejects.toThrow(LedgerBehindError);
+  await discardBlocked(a.db);
+  await expect(a.sync()).rejects.toThrow(LedgerBehindError);
+});
+
+test("服务器换了库，旧服务器的回执才到：没传的还留着，会传给新库", async () => {
+  const { a, b, server, restartServer } = createTwoDevices();
+  await a.save(pebbleTable, { text: "早就传过的" });
+  await a.sync();
+  await b.sync();
+  const swapped = Promise.withResolvers<void>();
+  let hasSwapped = false;
+  let otherTab: Promise<unknown> | undefined;
+  a.onReply(async (path) => {
+    // 另一个标签页的拉取卡在路上，等服务器换了库才拿到新库的回应
+    if (path === "/api/sync/pull") {
+      await swapped.promise;
+      return server().pull(0, PAGE_LIMIT, new Date("2026-12-22T09:00:00.000Z"));
+    }
+    if (hasSwapped) return undefined;
+    hasSwapped = true;
+    restartServer({ newLedger: true });
+    swapped.resolve();
+    return otherTab?.then(() => undefined);
+  });
+  otherTab = a.sync();
+  await a.save(pebbleTable, { text: "路上的" });
+  expect(await a.sync()).toMatchObject({ waiting: 0 });
+  await b.sync();
+  expect(texts(await b.list(pebbleTable))).toEqual(["路上的"]);
+});
+
 test("翻页之间本机又改了：不被后一页盖掉", async () => {
   const { a, b } = createTwoDevices();
   const { id } = await a.save(pebbleTable, { text: "服务器上的" });
@@ -187,6 +231,49 @@ test("回执丢了、又接着改了同一条：后改的到得了服务器", as
   await a.sync();
   await b.sync();
   expect(texts(await b.list(pebbleTable))).toEqual(["后"]);
+});
+
+test("回执丢了、整理又动了这一行的内容：编辑时刻没变也算新的一批，两边最后一致", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "原来的" });
+  a.onReply(() => {
+    a.onReply(null);
+    throw new Error("回执丢了");
+  });
+  await expect(a.sync()).rejects.toThrow("回执丢了");
+  // 整理改邻行时就是这样：内容变了，编辑时刻照旧
+  await a.db.rows
+    .where("[table+id]")
+    .equals(["pebbles", id])
+    .modify((stored) => {
+      stored.row = { ...stored.row, text: "整理过的" };
+    });
+  await a.sync();
+  await b.sync();
+  expect(texts(await a.list(pebbleTable))).toEqual(texts(await b.list(pebbleTable)));
+});
+
+test("回执丢了，重传之前另一个标签页已经读到更后面：不误报账本变短，别处的改动也不漏", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "这台的" });
+  a.onReply(() => {
+    a.onReply(null);
+    throw new Error("回执丢了");
+  });
+  await expect(a.sync()).rejects.toThrow("回执丢了");
+  await b.sync();
+  await b.save(pebbleTable, { id, text: "别处改的" });
+  await b.sync();
+  // 另一个标签页只拉不推：这一条还没收尾，所以它跳过了，读到的位置却往前走了
+  const pending = await a.db.outbox.toArray();
+  a.onReply(async (path) => {
+    if (path === "/api/sync/pull") await a.db.outbox.bulkPut(pending);
+  });
+  await a.db.outbox.clear();
+  await a.sync();
+  a.onReply(null);
+  expect(await a.sync()).toMatchObject({ waiting: 0 });
+  expect(texts(await a.list(pebbleTable))).toEqual(["别处改的"]);
 });
 
 test("一页装不下的：分批传、分页拉，一条不少", async () => {
@@ -325,6 +412,67 @@ test.each([
   a.onReply((path, reply) => (path === broken ? { ...(reply as object), latestSeq: "9" } : undefined));
   await expect(a.sync()).rejects.toThrow();
   expect([await a.db.rows.toArray(), await a.db.outbox.toArray()]).toEqual(before);
+});
+
+test.each([
+  ["推完少回了一条", "/api/sync/push", { outcomes: [] }],
+  ["不收却没说为什么", "/api/sync/push", (reply: PushResponse) => rejectAll(reply)],
+  ["说还有下一页，位置却没往前走", "/api/sync/pull", { hasMore: true, nextSince: 0 }],
+  ["读到的位置比账本还长", "/api/sync/pull", { hasMore: false, nextSince: 99 }],
+])("服务器回得不对（%s）：这一轮就此打住，不会一直空转", async (_, broken, change) => {
+  const { a, b } = createTwoDevices();
+  await b.save(pebbleTable, { text: "别处的" });
+  await b.sync();
+  await a.save(pebbleTable, { text: "这台的" });
+  a.onReply((path, reply) => {
+    if (a.requests.length > 5) throw new Error("一直在空转");
+    if (path !== broken) return undefined;
+    return typeof change === "function" ? change(reply as PushResponse) : { ...(reply as object), ...change };
+  });
+  const outcome = await a.sync().then(
+    ({ blocked }) => (blocked === 1 ? "标成不收" : "当成没事"),
+    (error: Error) => error.message,
+  );
+  expect(outcome).toMatch(/对不上|没有往前走|标成不收/);
+  expect(await a.db.readState("cursor")).not.toBe(99);
+});
+
+test("推的被别处压过、别处又改了另一行：那一行也拉得到", async () => {
+  const { a, b, elapse } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "一" });
+  await a.sync();
+  await b.sync();
+  await a.save(pebbleTable, { id, text: "这台先改的" });
+  elapse(1_000);
+  await b.save(pebbleTable, { id, text: "别处后改的" });
+  await b.sync();
+  await a.sync();
+  expect(texts(await a.list(pebbleTable))).toEqual(["别处后改的"]);
+  // 一条被压过，账本也正好只多一条：条数对得上，但那一条不是自己的
+  await a.save(pebbleTable, { id, text: "又先改的" });
+  elapse(1_000);
+  await b.save(pebbleTable, { id, text: "又后改的" });
+  await b.save(pebbleTable, { text: "另一行" });
+  await b.sync();
+  await a.save(pebbleTable, { id: "无关", text: "带上一条能落库的" });
+  await a.sync();
+  expect(texts(await a.list(pebbleTable)).sort()).toEqual(["又后改的", "另一行", "带上一条能落库的"].sort());
+});
+
+test("放弃不收的那条时，还没传的别的改动不受影响", async () => {
+  const { a } = createTwoDevices();
+  await a.save(pebbleTable, { text: "不收的", note: "撞约束" });
+  await a.sync();
+  await a.save(pebbleTable, { text: "刚存的" });
+  await discardBlocked(a.db);
+  expect(texts(await a.list(pebbleTable))).toEqual(["刚存的"]);
+  expect(await a.sync()).toMatchObject({ pushed: 1, waiting: 0, blocked: 0 });
+});
+
+test("删一条本机没有的：什么都不做，不往服务器传", async () => {
+  const { a } = createTwoDevices();
+  await a.remove(pebbleTable, "没有这条");
+  expect(await a.db.outbox.count()).toBe(0);
 });
 
 test("攒了很多长文：分几批传，每批不超过约一百万字", async () => {

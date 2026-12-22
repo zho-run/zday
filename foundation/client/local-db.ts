@@ -25,9 +25,11 @@ export interface LocalStateValues {
   /** 上次对的是哪个账本、读到第几号。 */
   ledgerId: string;
   cursor: number;
+  /** 这个账本读到过的最大号，只增不减。 */
+  highestSeq: number;
   /** 这台设备见过的最晚时刻：自己上次编辑的、服务器上次的钟。之后的编辑都比它晚。 */
   latestSeen: EditTime;
-  /** 推出去还没收到回执的那一批：内容没变就用同一个编号重发。 */
+  /** 推出去还没收到回执的那一批：一字不差就用同一个编号重发。 */
   lastPush: { requestId: string; signature: string };
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
