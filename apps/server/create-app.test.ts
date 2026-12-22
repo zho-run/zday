@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import { ledgerNoticeSchema } from "#core/sync-protocol.ts";
 import { readAccessToken } from "#foundation/server/access.ts";
 import { openDatabase } from "#foundation/server/database.ts";
+import { pruneDaily } from "#foundation/server/prune-daily.ts";
 import { createRowStore } from "#foundation/server/row-store.ts";
 import { pebbleServer, pebbleTable } from "#foundation/testing/toy-tables.ts";
 import { createApp } from "./create-app.ts";
@@ -36,11 +37,39 @@ test("健康检查不用令牌，也不透露别的", async () => {
   expect([response.status, await response.json()]).toEqual([200, { ok: true }]);
 });
 
-test("忘了配令牌就不启动，只有本机开发能明说不要", () => {
+test("忘了配令牌、令牌太短都不启动，只有只听本机的开发能明说不要", () => {
+  const token = "x".repeat(32);
   expect(() => readAccessToken({})).toThrow(/AUTH_TOKEN/);
   expect(() => readAccessToken({ AUTH_TOKEN: "" })).toThrow(/AUTH_TOKEN/);
+  expect(() => readAccessToken({ AUTH_TOKEN: "1234" })).toThrow(/太短/);
+  expect(readAccessToken({ AUTH_TOKEN: token, ALLOW_UNAUTHENTICATED_DEV: "1", HOST: "0.0.0.0" })).toBe(token);
   expect(readAccessToken({ ALLOW_UNAUTHENTICATED_DEV: "1" })).toBeNull();
-  expect(readAccessToken({ AUTH_TOKEN: "secret", ALLOW_UNAUTHENTICATED_DEV: "1" })).toBe("secret");
+  expect(readAccessToken({ ALLOW_UNAUTHENTICATED_DEV: "1", HOST: "localhost" })).toBeNull();
+  expect(() => readAccessToken({ ALLOW_UNAUTHENTICATED_DEV: "1", HOST: "0.0.0.0" })).toThrow(/AUTH_TOKEN/);
+});
+
+test("每天清一次留底；有一次清不掉，服务器照常开着，第二天再清", () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const pruneReplaced = vi.fn(() => 0);
+    pruneReplaced.mockImplementationOnce(() => {
+      throw new Error("database is locked");
+    });
+    pruneDaily({ pruneReplaced });
+    expect(pruneReplaced).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(86_400_000);
+    expect(pruneReplaced).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+});
+
+test("别的网站不能把这个页面套在自己里面骗人点", async () => {
+  const response = await setup().app.request("/api/health");
+  expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 });
 
 test("有人传了改动，开着通道的都收到一声；断开的不再留着", async () => {

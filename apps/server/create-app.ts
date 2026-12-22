@@ -14,6 +14,12 @@ export interface AppOptions {
 
 export function createApp({ store, token, webRoot }: AppOptions): Hono {
   const app = new Hono();
+  app.use("*", async (c, next) => {
+    await next();
+    // 不许别的网站把页面套进去骗人点删除；也不许浏览器自己猜文件类型
+    c.header("Content-Security-Policy", "frame-ancestors 'none'");
+    c.header("X-Content-Type-Options", "nosniff");
+  });
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.use("/api/*", requireToken(token));
   app.route("/api/sync", createSyncRoutes(store));
