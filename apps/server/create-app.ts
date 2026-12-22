@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { requireToken } from "#foundation/server/access.ts";
 import type { RowStore } from "#foundation/server/row-store.ts";
 import { createSyncRoutes } from "#foundation/server/sync-routes.ts";
+import { type FeatureApi, listAgentPaths, mountFeatureApi } from "./feature-api.ts";
 import { allowShells } from "./server-routes.ts";
 
 export interface AppOptions {
@@ -14,9 +15,13 @@ export interface AppOptions {
   webRoot?: string;
   /** /api/server 下的接口。 */
   serverRoutes?: Hono;
+  /** 外部程序的令牌：只进得去各功能的接口和按天接口。 */
+  agentToken?: string | null;
+  /** 功能接口、按天接口、使用计数。不给就只有同步。 */
+  features?: FeatureApi;
 }
 
-export function createApp({ store, token, webRoot, serverRoutes }: AppOptions): Hono {
+export function createApp({ store, token, webRoot, serverRoutes, agentToken, features }: AppOptions): Hono {
   const app = new Hono();
   app.use("/api/*", allowShells);
   app.use("*", async (c, next) => {
@@ -26,9 +31,10 @@ export function createApp({ store, token, webRoot, serverRoutes }: AppOptions): 
     c.header("X-Content-Type-Options", "nosniff");
   });
   app.get("/api/health", (c) => c.json({ ok: true }));
-  app.use("/api/*", requireToken(token));
+  app.use("/api/*", requireToken(token, agentToken, listAgentPaths(features?.servers)));
   app.route("/api/sync", createSyncRoutes(store));
   if (serverRoutes) app.route("/api/server", serverRoutes);
+  if (features) mountFeatureApi(app, features);
   app.all("/api/*", (c) => c.json({ error: "没有这个接口" }, 404));
 
   if (webRoot !== undefined) {

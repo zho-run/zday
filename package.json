@@ -34,6 +34,9 @@
     "gate": "node scripts/gate.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "catalog:",
+    "@capacitor/core": "catalog:",
+    "@capacitor/keyboard": "catalog:",
     "@hono/node-server": "^2.1.13",
     "@tauri-apps/api": "^2.12.4",
     "better-sqlite3": "^12.11.1",

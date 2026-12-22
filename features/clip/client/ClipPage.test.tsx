@@ -16,8 +16,10 @@ import { copyText } from "#foundation/client/copy-text.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
 import { type Clip, clipTable, MAX_CLIP_LENGTH } from "../define.ts";
+import { ClipDayBlock } from "./ClipDayBlock.tsx";
 import { ClipPage } from "./ClipPage.tsx";
 import { filterClips } from "./filter-clips.ts";
+import { searchClips } from "./search-clips.ts";
 
 vi.mock("#foundation/client/copy-text.ts", () => ({ copyText: vi.fn() }));
 
@@ -261,7 +263,8 @@ test("编辑没存进去、删除没删掉，都说出来", async () => {
 });
 
 test("搜索看内容也看网页标题，几个词要全中；能按链接和文字筛", () => {
-  const clip = (text: string, linkTitle: string | null = null) => ({ text, linkTitle }) as Clip;
+  const clip = (text: string, linkTitle: string | null = null) =>
+    ({ text, linkTitle, linkTitleOf: text }) as Clip;
   const clips = [clip("买牛奶"), clip("https://a.com", "Milk 牛奶测评"), clip("看这个 https://b.com")];
   const find = (kind: "all" | "link" | "text", query: string) =>
     filterClips(clips, { kind, query }).map(({ text }) => text);
@@ -269,4 +272,51 @@ test("搜索看内容也看网页标题，几个词要全中；能按链接和�
   expect(find("all", " milk  测评 ")).toEqual(["https://a.com"]);
   expect(find("link", "")).toEqual(["https://a.com"]);
   expect(find("text", "")).toEqual(["买牛奶", "看这个 https://b.com"]);
+});
+
+test("复制成了才记一次使用", async () => {
+  await saveRow(db, clipTable, { text: "取用" });
+  open();
+  const button = await screen.findByRole("button", { name: "复制" });
+  vi.mocked(copyText).mockResolvedValueOnce(false).mockResolvedValue(true);
+  await userEvent.click(button);
+  await userEvent.click(button);
+  await waitFor(async () => expect(Object.values((await db.readState("uses")) ?? {})).toEqual([1]));
+  expect(Object.keys((await db.readState("uses")) ?? {})[0]).toContain('"clip","copy"');
+});
+
+test("取过了、没有标题的链接，照样显示网址", async () => {
+  await saveRow(db, clipTable, { id: "a", text: "https://a.example/", linkTitleOf: "https://a.example/" });
+  open();
+  expect((await screen.findByRole("link")).textContent).toBe("https://a.example/");
+});
+
+test("今天页那一块：只数当天的，点开才看得到；一条没有就整块不出现", async () => {
+  // 时区默认上海：这两条分别是 22 日最后一刻和 23 日零点整
+  await saveRow(db, clipTable, { text: "当天的" }, new Date("2026-12-22T15:59:59.999Z"));
+  await saveRow(db, clipTable, { text: "下一天的" }, new Date("2026-12-22T16:00:00.000Z"));
+  const block = (day: string) => (
+    <LocalDbContext value={db}>
+      <ClipDayBlock day={day} />
+    </LocalDbContext>
+  );
+  const { rerender, container } = render(block("2026-12-22"));
+  await screen.findByRole("button", { name: "随手存 1 条" });
+  expect(screen.queryByText("当天的")).toBeNull();
+  await click("随手存 1 条");
+  expect(screen.getByText("当天的")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "编辑" })).toBeNull();
+  rerender(block("2026-12-25"));
+  await waitFor(() => expect(container.textContent).toBe(""));
+});
+
+test("总搜索按内容和网页标题都找得到，点了知道是哪天的", async () => {
+  const first = await saveRow(db, clipTable, {
+    text: "https://a.example/",
+    linkTitle: "牛奶测评",
+    linkTitleOf: "https://a.example/",
+  });
+  await saveRow(db, clipTable, { text: "别的" });
+  const found = await searchClips({ list: (table) => listRows(db, table) }, "牛奶");
+  expect(found).toEqual([{ id: first.id, text: "牛奶测评", at: first.createdAt }]);
 });

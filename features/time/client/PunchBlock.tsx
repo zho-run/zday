@@ -1,0 +1,219 @@
+import { useState } from "react";
+import { Link } from "react-router";
+import { clockOf, dayOf } from "#core/day.ts";
+import type { EditTime } from "#core/edit-time.ts";
+import { useNow, useTimeZone } from "#foundation/client/clock.ts";
+import { useLocalDb, useRows } from "#foundation/client/rows.ts";
+import {
+  buttonCountPeriod,
+  categoryTable,
+  formatDuration,
+  labelOf,
+  latestEnding,
+  minutesBetween,
+  nextPunch,
+  orderForButtons,
+  timeEntryTable,
+} from "../define.ts";
+import { CategoryButtons, ColorDot, colorOf } from "./CategoryChoice.tsx";
+import {
+  type EntryChange,
+  mergeChanges,
+  punchTo,
+  RECENT_COUNT,
+  saveEntry,
+  splitAt,
+  undoChange,
+} from "./change-entries.ts";
+import { SplitForm } from "./SplitForm.tsx";
+import "./time.css";
+
+const BUTTON_COUNT = 8;
+/** 超过这么长的一段，多半中间换过事，先问要不要切开。 */
+const LONG_MINUTES = 240;
+
+/** 刚打完的那一下：记的是哪条、怎么退回去。切开后是两条。 */
+interface Receipt {
+  ids: string[];
+  change: EntryChange;
+}
+
+export function PunchBlock() {
+  const db = useLocalDb();
+  const now = useNow();
+  const timeZone = useTimeZone();
+  const today = dayOf(now, timeZone);
+  const period = buttonCountPeriod(today, timeZone);
+  const categories = useRows(categoryTable);
+  const recent = useRows(timeEntryTable, { limit: RECENT_COUNT });
+  const counted = useRows(timeEntryTable, { from: period.start, to: period.end });
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [panel, setPanel] = useState<"more" | "split" | "category" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (!categories || !recent || !counted) return null;
+
+  const ordered = orderForButtons(categories, counted, period);
+  const latest = latestEnding(recent);
+  const next = nextPunch({ latest, now, timeZone });
+  const clockFrom = (time: EditTime) =>
+    `${dayOf(time, timeZone) < today ? "昨天 " : ""}${clockOf(time, timeZone)}`;
+
+  const run = async (act: () => Promise<void>, failure: string) => {
+    setNotice(null);
+    try {
+      await act();
+    } catch (error) {
+      console.error(failure, error);
+      setNotice(failure);
+    }
+  };
+
+  const punch = (categoryId: string) => {
+    // 按下的这一刻就是封口时刻，不等界面刷新
+    const pressedAt = new Date();
+    setPanel(null);
+    void run(async () => {
+      const done = await punchTo(db, categoryId, pressedAt, timeZone);
+      if (done) setReceipt({ ids: [done.id], change: done.change });
+      else setNotice("刚记过");
+    }, "没记上，再点一次");
+  };
+
+  if (ordered.length === 0) {
+    return (
+      <section className="ds-card time-block" aria-label="打点">
+        <h2 className="ds-text-h2">先建几个分类</h2>
+        <p className="time-line">建好以后，点一下分类就记下一段时间。</p>
+        <Link className="ds-btn ds-btn--primary time-link-button" to="/settings#categories">
+          去建分类
+        </Link>
+      </section>
+    );
+  }
+
+  // 提示里写的是库里现在的样子：在下面列表改过、在别处删掉的，这里跟着变
+  const pieces = receipt?.ids.flatMap((id) => recent.filter((found) => found.id === id)) ?? [];
+  const entry = pieces[0];
+  const minutes = entry ? minutesBetween(entry.startAt, entry.endAt) : 0;
+  const isLong = minutes > LONG_MINUTES;
+  const splitButton = (
+    <button
+      type="button"
+      className={`ds-btn ${isLong ? "ds-btn--primary" : ""}`}
+      onClick={() => setPanel("split")}
+    >
+      切开
+    </button>
+  );
+
+  return (
+    <section className="ds-card time-block" aria-label="打点">
+      <p className="time-next">
+        {next
+          ? `${clockFrom(next.startAt)} 到现在，${formatDuration(minutesBetween(next.startAt, next.endAt))}`
+          : `${latest ? `记到 ${clockFrom(latest.endAt)} 了` : "刚记过"}，过一分钟再记`}
+      </p>
+      <CategoryButtons
+        shown={ordered.slice(0, BUTTON_COUNT)}
+        categories={categories}
+        label="点一下就记"
+        onPick={punch}
+      />
+      {ordered.length > BUTTON_COUNT && (
+        <button
+          type="button"
+          className="ds-btn ds-btn--ghost"
+          aria-expanded={panel === "more"}
+          onClick={() => setPanel(panel === "more" ? null : "more")}
+        >
+          更多…
+        </button>
+      )}
+      {panel === "more" && (
+        <CategoryButtons
+          shown={ordered.slice(BUTTON_COUNT)}
+          categories={categories}
+          label="更多分类"
+          onPick={punch}
+        />
+      )}
+
+      {notice && (
+        <p className="time-notice" role="status">
+          {notice}
+        </p>
+      )}
+      {receipt && entry && (
+        <div className="time-receipt">
+          <p className="time-line" role="status">
+            记了{" "}
+            {pieces.map((piece, index) => (
+              <span key={piece.id}>
+                {index > 0 && "，"}
+                <ColorDot color={colorOf(categories, piece.categoryId)} />{" "}
+                {labelOf(categories, piece.categoryId)} ·{" "}
+                {formatDuration(minutesBetween(piece.startAt, piece.endAt))}
+              </span>
+            ))}
+          </p>
+          <div className="time-actions">
+            {pieces.length === 1 && isLong && splitButton}
+            <button
+              type="button"
+              className="ds-btn"
+              onClick={() =>
+                void run(async () => {
+                  await undoChange(db, receipt.change);
+                  setReceipt(null);
+                  setPanel(null);
+                  setNotice("撤销了");
+                }, "没撤销成，再试一次")
+              }
+            >
+              撤销
+            </button>
+            {pieces.length === 1 && (
+              <>
+                {!isLong && splitButton}
+                <button type="button" className="ds-btn" onClick={() => setPanel("category")}>
+                  改分类
+                </button>
+              </>
+            )}
+          </div>
+          {panel === "category" && (
+            <CategoryButtons
+              shown={ordered}
+              categories={categories}
+              label="改成哪个分类"
+              onPick={(categoryId) =>
+                void run(async () => {
+                  const change = await saveEntry(db, { id: entry.id, categoryId });
+                  setReceipt({ ids: receipt.ids, change: mergeChanges(receipt.change, change) });
+                  setPanel(null);
+                }, "没改成，再试一次")
+              }
+            />
+          )}
+          {panel === "split" && (
+            <SplitForm
+              key={entry.id}
+              entry={entry}
+              categories={categories}
+              timeZone={timeZone}
+              onCancel={() => setPanel(null)}
+              onSplit={(at, categoryIds) =>
+                void run(async () => {
+                  const done = await splitAt(db, entry.id, at, categoryIds);
+                  if (!done) return;
+                  setReceipt({ ids: done.ids, change: mergeChanges(receipt.change, done.change) });
+                  setPanel(null);
+                }, "没切成，再试一次")
+              }
+            />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

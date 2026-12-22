@@ -12,10 +12,19 @@ export function describeSync({ phase, failure, waiting, blocked, lastSyncedAt }:
   switch (phase) {
     case "refused":
       return { status: "服务器不认这个令牌", problem: "服务器不认这个令牌，去设置里改" };
+    case "unconfigured":
+      return { status: `还没填服务器地址${waitingText}`, problem: "还没填服务器地址" };
     case "behind":
       return {
-        status: "服务器的记录比这台设备少，可能刚从旧备份恢复，同步已停下",
-        problem: "服务器的记录比这台设备少，同步已停下",
+        status:
+          "多半是服务器从旧备份恢复了。重新对一遍，两边的内容都会留下，同一条以后改的为准；这期间删掉的可能会回来",
+        problem: "服务器的记录比这台设备少，去设置里重新对一遍",
+      };
+    case "replaced":
+      return {
+        status:
+          "服务器上的数据换了一份，跟这台设备的对不上。是你换的，就用服务器上的；要是服务器的数据丢了，就把这台的传上去",
+        problem: "服务器上的数据换了一份，去设置里选留哪边",
       };
     case "offline":
       return {

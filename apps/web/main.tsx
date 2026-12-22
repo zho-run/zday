@@ -5,8 +5,15 @@ import "./shell.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
+import { minimizeOnRootBack } from "#foundation/client/android-back.ts";
+import { watchKeyboard } from "#foundation/client/keyboard.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
+import { watchLocalDb } from "#foundation/client/recovery/local-db-recovery.ts";
+import { SchedulerWatchdog } from "#foundation/client/recovery/SchedulerWatchdog.tsx";
+import { keepSchedulerChannelAlive } from "#foundation/client/recovery/scheduler-channel.ts";
+import { startReportingUses } from "#foundation/client/report-uses.ts";
 import { LocalDbContext } from "#foundation/client/rows.ts";
+import { shellKind } from "#foundation/client/shell-kind.ts";
 import { RunningSyncContext, startSync } from "#foundation/client/sync/run-sync.ts";
 import { featureClients } from "#registry/client.ts";
 import { featureDefines } from "#registry/define.ts";
@@ -20,14 +27,30 @@ const db = new LocalDb({
   tables: featureDefines.flatMap(({ tables }) => tables),
   features: featureClients,
 });
+watchLocalDb(db);
+const sync = startSync(db);
+startReportingUses(db, sync);
+// 要赶在第一次渲染前接上
+const schedulerChannel = keepSchedulerChannelAlive(window.zdaySchedulerChannel);
+
+const shell = shellKind();
+if (shell === "android" || shell === "ios") {
+  document.documentElement.dataset.shell = shell;
+  // 插件装不上就当没有这一样，页面照常能用
+  watchKeyboard(shell).catch((error: unknown) => console.warn("键盘让位没装上：", error));
+}
+if (shell === "android") {
+  minimizeOnRootBack().catch((error: unknown) => console.warn("返回键没接上：", error));
+}
 
 createRoot(root).render(
   <StrictMode>
+    <SchedulerWatchdog kick={schedulerChannel.kick} />
     <LocalDbContext value={db}>
-      <RunningSyncContext value={startSync(db)}>
+      <RunningSyncContext value={sync}>
         <BrowserRouter>
           <CrashScreen>
-            <Shell features={featureClients} />
+            <Shell features={featureClients} defines={featureDefines} />
           </CrashScreen>
         </BrowserRouter>
       </RunningSyncContext>

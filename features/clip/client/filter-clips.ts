@@ -1,4 +1,4 @@
-import { type Clip, linkOf } from "../define.ts";
+import { type Clip, linkOf, titleOf } from "../define.ts";
 
 export interface ClipFilter {
   kind: "all" | "link" | "text";
@@ -10,7 +10,7 @@ export function filterClips(clips: readonly Clip[], { kind, query }: ClipFilter)
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return clips.filter((clip) => {
     if (kind !== "all" && (linkOf(clip.text) !== null) !== (kind === "link")) return false;
-    const searched = `${clip.text}\n${clip.linkTitle ?? ""}`.toLowerCase();
+    const searched = `${clip.text}\n${titleOf(clip) ?? ""}`.toLowerCase();
     return words.every((word) => searched.includes(word));
   });
 }

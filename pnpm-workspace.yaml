@@ -1,6 +1,11 @@
 packages:
   - "apps/mobile"
   - "apps/desktop"
+# 网页打包进去的和原生工程里装的必须是同一版
+catalog:
+  "@capacitor/app": ^7.1.2
+  "@capacitor/core": ^7.6.9
+  "@capacitor/keyboard": ^7.0.6
 allowBuilds:
   better-sqlite3: true
   esbuild: true
