@@ -54,9 +54,8 @@ fn main() {
                     window::save_window_state(window.app_handle());
                     let _ = window.hide();
                 }
-                WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
-                    window::remember_geometry(window)
-                }
+                WindowEvent::Resized(_) => window::remember_geometry(window, false),
+                WindowEvent::Moved(_) => window::remember_geometry(window, true),
                 _ => {}
             }
         })

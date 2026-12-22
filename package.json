@@ -38,7 +38,7 @@
     "@capacitor/core": "catalog:",
     "@capacitor/keyboard": "catalog:",
     "@hono/node-server": "^2.1.13",
-    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/api": "~2.13.0",
     "better-sqlite3": "^12.11.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",

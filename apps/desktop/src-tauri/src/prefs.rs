@@ -18,7 +18,7 @@ pub struct Prefs {
     pub window: Option<WindowState>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Geometry {
     pub width: u32,
     pub height: u32,

@@ -37,6 +37,11 @@ test("安全策略不能挡住用户填的服务器和页面里的内联脚本",
   expect(dangerousDisableAssetCspModification).toBeUndefined();
 });
 
+test("开机自启时窗口是藏着的，建窗口不能抢走别的程序的键盘", () => {
+  // 默认是抢的。要显示时代码里另外叫 set_focus
+  expect(config.app.windows.find(({ label }) => label === "main").focus).toBe(false);
+});
+
 test("能用外壳能力的窗口和实际的窗口一一对应，不然新窗口什么都叫不动", () => {
   const capability = JSON.parse(read(`${SHELL}/capabilities/default.json`));
   expect(capability.windows.toSorted()).toEqual(config.app.windows.map(({ label }) => label).toSorted());
@@ -61,8 +66,16 @@ test("网页代码不静态引入 Tauri，不然网页版和手机版首屏都�
   ).toEqual([]);
 });
 
+const [, shellMajor, shellMinor] = read(`${SHELL}/Cargo.lock`).match(
+  /name = "tauri"\nversion = "(\d+)\.(\d+)\./,
+);
+
 test("Tauri 不退回 2.12 以前：那些版本打中文时窗口会卡死", () => {
-  const [, major, minor] = read(`${SHELL}/Cargo.lock`).match(/name = "tauri"\nversion = "(\d+)\.(\d+)\./);
-  expect(Number(major)).toBe(2);
-  expect(Number(minor)).toBeGreaterThanOrEqual(12);
+  expect(Number(shellMajor)).toBe(2);
+  expect(Number(shellMinor)).toBeGreaterThanOrEqual(12);
+});
+
+test("外壳和页面用的 Tauri 版本对得上，不然打包工具直接退出、发版出不了包", () => {
+  const [, pageVersion] = read("pnpm-lock.yaml").match(/'@tauri-apps\/api@(\d+\.\d+)\./);
+  expect(pageVersion).toBe(`${shellMajor}.${shellMinor}`);
 });

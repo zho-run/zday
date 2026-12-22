@@ -92,12 +92,22 @@ pub fn show_main_window(app: &AppHandle) {
 }
 
 /// 移动和缩放时记下位置大小。最大化时是整屏、最小化时坐标是假的，都不记。
-pub fn remember_geometry(window: &Window) {
+pub fn remember_geometry(window: &Window, is_move: bool) {
     if window.is_maximized().unwrap_or(true) || window.is_minimized().unwrap_or(true) {
         return;
     }
-    if let Some(geometry) = read_geometry(window.inner_size(), window.outer_position()) {
-        lock_memory(window.app_handle()).geometry = Some(geometry);
+    if let Some(now) = read_geometry(window.inner_size(), window.outer_position()) {
+        let mut memory = lock_memory(window.app_handle());
+        memory.geometry = Some(next_geometry(memory.geometry, now, is_move));
+    }
+}
+
+/// 最大化时系统先报移动、后置「已最大化」的标记：移动事件里标记还是旧的，尺寸却已经是整屏。
+/// 所以移动只在尺寸没变时认，尺寸变了等缩放事件。
+fn next_geometry(known: Option<Geometry>, now: Geometry, is_move: bool) -> Geometry {
+    match known {
+        Some(known) if is_move && (known.width, known.height) != (now.width, now.height) => known,
+        _ => now,
     }
 }
 
@@ -176,6 +186,31 @@ fn is_on_a_screen(window: Geometry, screens: &[Screen]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 最大化时不把整屏尺寸记成普通尺寸() {
+        let at = |x, width, height| Geometry {
+            width,
+            height,
+            x,
+            y: 0,
+        };
+        let normal = at(100, 760, 720);
+        // 点最大化：先来的移动事件带着整屏尺寸
+        assert_eq!(
+            next_geometry(Some(normal), at(-8, 2560, 1400), true),
+            normal
+        );
+        // 单纯拖动、拖边缩放照常记
+        assert_eq!(
+            next_geometry(Some(normal), at(300, 760, 720), true),
+            at(300, 760, 720)
+        );
+        assert_eq!(
+            next_geometry(Some(normal), at(100, 900, 800), false),
+            at(100, 900, 800)
+        );
+    }
 
     #[test]
     fn 副屏拔掉后不把窗口摆到看不见的地方() {

@@ -27,7 +27,8 @@ pub fn register_on_startup(app: &AppHandle) {
     let Ok(prefs) = prefs::read_prefs(app) else {
         return;
     };
-    if needs_register(&prefs, enabled, &current_exe()) {
+    let blocked = disabled_in_system(&app.package_info().name);
+    if needs_register(&prefs, enabled, blocked, &current_exe()) {
         if let Err(error) = set_autostart_enabled(app, true) {
             eprintln!("开机自启没注册上：{error}");
         }
@@ -55,9 +56,24 @@ pub fn set_autostart_enabled(app: &AppHandle, enabled: bool) -> Result<(), Strin
     changed.map_err(|error| error.to_string())
 }
 
-/// 启动项没了（升级时安装器会清掉）、或还指着别处的旧程序，就补上。
-fn needs_register(prefs: &Prefs, enabled: bool, exe: &str) -> bool {
-    !prefs.autostart_off && (!enabled || prefs.autostart_path.as_deref() != Some(exe))
+/// 启动项没了（卸载重装时安装器会删掉，自动更新时保留）、或还指着别处的旧程序，就补上。
+/// `blocked`：用户在系统里禁用了它，这时补上等于替他重新打开。
+fn needs_register(prefs: &Prefs, enabled: bool, blocked: bool, exe: &str) -> bool {
+    !prefs.autostart_off && !blocked && (!enabled || prefs.autostart_path.as_deref() != Some(exe))
+}
+
+/// 任务管理器和系统设置里的「禁用」不删启动项，只在这里记一笔。
+/// 自启插件把「被禁用」和「没注册」都报成没启用，分开它们要自己读。
+fn disabled_in_system(name: &str) -> bool {
+    windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run")
+        .and_then(|key| key.get_value(name))
+        .is_ok_and(|value| is_disabled_mark(&value))
+}
+
+/// 后八个字节是禁用的时刻，全零就是启用。和自启插件的判法一致。
+fn is_disabled_mark(value: &[u8]) -> bool {
+    value.len() >= 8 && value.iter().rev().take(8).any(|&byte| byte != 0)
 }
 
 fn current_exe() -> String {
@@ -80,23 +96,33 @@ mod tests {
 
     #[test]
     fn 用户关掉的自启不会在升级或换位置后自己打开() {
-        assert!(!needs_register(&prefs(true, None), false, "new.exe"));
+        assert!(!needs_register(&prefs(true, None), false, false, "new.exe"));
         assert!(!needs_register(
             &prefs(true, Some("old.exe")),
             true,
+            false,
             "new.exe"
         ));
     }
 
     #[test]
+    fn 在任务管理器里禁用的自启不会下次打开时又启用() {
+        // 禁用后 is_enabled 是 false，看着和启动项没了一样
+        let mine = prefs(false, Some("a.exe"));
+        assert!(!needs_register(&mine, false, true, "a.exe"));
+        // 系统写的两种值：启用是 2 后面全零，禁用是 3 加禁用时刻
+        assert!(!is_disabled_mark(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(is_disabled_mark(&[3, 0, 0, 0, 9, 8, 7, 6, 5, 4, 0xdc, 1]));
+    }
+
+    #[test]
     fn 启动项没了或指着旧位置时补上() {
-        assert!(needs_register(&prefs(false, None), false, "a.exe"));
-        assert!(needs_register(&prefs(false, Some("a.exe")), false, "a.exe"));
-        assert!(needs_register(
-            &prefs(false, Some("old.exe")),
-            true,
-            "a.exe"
-        ));
-        assert!(!needs_register(&prefs(false, Some("a.exe")), true, "a.exe"));
+        let add = |path: Option<&str>, enabled| {
+            needs_register(&prefs(false, path), enabled, false, "a.exe")
+        };
+        assert!(add(None, false));
+        assert!(add(Some("a.exe"), false));
+        assert!(add(Some("old.exe"), true));
+        assert!(!add(Some("a.exe"), true));
     }
 }
