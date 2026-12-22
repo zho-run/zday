@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { readConnection, writeConnection } from "#foundation/client/connection.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { useRunningSync, useSyncState } from "#foundation/client/sync/run-sync.ts";
@@ -19,10 +19,17 @@ function SyncCard() {
   const sync = useRunningSync();
   const state = useSyncState();
   const [isDiscarding, setIsDiscarding] = useState(false);
+  const [hasDiscardFailed, setHasDiscardFailed] = useState(false);
   const discard = async () => {
-    await discardBlocked(db);
+    setHasDiscardFailed(false);
+    try {
+      await discardBlocked(db);
+      sync.restart();
+    } catch (error) {
+      console.error("没放弃成：", error);
+      setHasDiscardFailed(true);
+    }
     setIsDiscarding(false);
-    sync.restart();
   };
   return (
     <section className="ds-card settings-card">
@@ -31,7 +38,8 @@ function SyncCard() {
       {state.blocked > 0 && (
         <>
           <p className="settings-status">
-            有 {state.blocked} 条服务器不收，不会再自动传。放弃后，它们会变回服务器上的样子。
+            有 {state.blocked}{" "}
+            条服务器不收，不会再自动传。放弃后它们先从这台设备上消失，下次同步时变回服务器上的样子。
           </p>
           {isDiscarding ? (
             <button type="button" className="ds-btn ds-btn--danger" onClick={() => void discard()}>
@@ -42,6 +50,7 @@ function SyncCard() {
               放弃它们
             </button>
           )}
+          {hasDiscardFailed && <Problem>没放弃成，本机的数据写不进去，再试一次</Problem>}
         </>
       )}
       <button type="button" className="ds-btn" onClick={sync.restart}>
@@ -51,13 +60,28 @@ function SyncCard() {
   );
 }
 
+function Problem({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="settings-problem">
+      {children}
+    </p>
+  );
+}
+
 function ConnectionCard() {
   const [saved] = useState(readConnection);
   const [baseUrl, setBaseUrl] = useState(saved.baseUrl);
   const [token, setToken] = useState(saved.token);
+  const [hasSaveFailed, setHasSaveFailed] = useState(false);
   const save = (event: FormEvent) => {
     event.preventDefault();
-    writeConnection({ baseUrl, token });
+    try {
+      writeConnection({ baseUrl, token });
+      setHasSaveFailed(false);
+    } catch (error) {
+      console.error("连接没存下：", error);
+      setHasSaveFailed(true);
+    }
   };
   return (
     <form className="ds-card settings-card" onSubmit={save}>
@@ -85,6 +109,7 @@ function ConnectionCard() {
       <button type="submit" className="ds-btn ds-btn--primary">
         保存并连接
       </button>
+      {hasSaveFailed && <Problem>没存下，浏览器不让这个网页存东西</Problem>}
     </form>
   );
 }

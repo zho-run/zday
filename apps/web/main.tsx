@@ -10,6 +10,7 @@ import { LocalDbContext } from "#foundation/client/rows.ts";
 import { RunningSyncContext, startSync } from "#foundation/client/sync/run-sync.ts";
 import { featureClients } from "#registry/client.ts";
 import { featureDefines } from "#registry/define.ts";
+import { CrashScreen } from "./CrashScreen.tsx";
 import { Shell } from "./Shell.tsx";
 
 const root = document.getElementById("root");
@@ -25,7 +26,9 @@ createRoot(root).render(
     <LocalDbContext value={db}>
       <RunningSyncContext value={startSync(db)}>
         <BrowserRouter>
-          <Shell features={featureClients} />
+          <CrashScreen>
+            <Shell features={featureClients} />
+          </CrashScreen>
         </BrowserRouter>
       </RunningSyncContext>
     </LocalDbContext>

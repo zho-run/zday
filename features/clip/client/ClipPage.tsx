@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useState } from "react";
 import { isChoosingWord } from "#foundation/client/is-choosing-word.ts";
 import { saveRow, useLocalDb, useRows } from "#foundation/client/rows.ts";
-import { clipTable, MAX_CLIP_LENGTH } from "../define.ts";
+import { type Clip, clipTable, tooLongProblem } from "../define.ts";
+import { ClipEditor } from "./ClipEditor.tsx";
 import { ClipItem } from "./ClipItem.tsx";
 import "./clip.css";
 import { type ClipFilter, filterClips } from "./filter-clips.ts";
@@ -18,7 +19,11 @@ export function ClipPage() {
   const [kind, setKind] = useState<ClipFilter["kind"]>("all");
   const [query, setQuery] = useState("");
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
+  const [editing, setEditing] = useState<readonly Clip[]>([]);
   const found = clips && filterClips(clips, { kind, query });
+  const shown = found?.slice(0, shownCount) ?? [];
+  // 正在改的一直留在列表里：被搜索滤掉、在别处被删掉，都不能把没存的字带走
+  const kept = editing.filter(({ id }) => !shown.some((clip) => clip.id === id));
 
   return (
     <div className="clip-page">
@@ -30,7 +35,10 @@ export function ClipPage() {
             type="button"
             className={`ds-btn ds-btn--sm ${value === kind ? "clip-filter-on" : "ds-btn--ghost"}`}
             aria-pressed={value === kind}
-            onClick={() => setKind(value)}
+            onClick={() => {
+              setKind(value);
+              setShownCount(PAGE_SIZE);
+            }}
           >
             {name}
           </button>
@@ -41,16 +49,32 @@ export function ClipPage() {
           aria-label="搜索随手存"
           placeholder="搜索"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setShownCount(PAGE_SIZE);
+          }}
         />
       </div>
       {found?.length === 0 && (
         <p className="ds-text-caption">{clips?.length === 0 ? "还没有存过东西。" : "没有找到。"}</p>
       )}
       <ul className="clip-list" aria-label="存下的">
-        {found?.slice(0, shownCount).map((clip) => (
-          <ClipItem key={clip.id} clip={clip} />
-        ))}
+        {[...kept, ...shown].map((clip) => {
+          const opened = editing.find(({ id }) => id === clip.id);
+          return (
+            <li key={clip.id} className="ds-card clip-item">
+              {opened ? (
+                <ClipEditor
+                  opened={opened}
+                  current={clips?.find(({ id }) => id === clip.id)}
+                  onClose={() => setEditing((before) => before.filter(({ id }) => id !== clip.id))}
+                />
+              ) : (
+                <ClipItem clip={clip} onEdit={() => setEditing((before) => [...before, clip])} />
+              )}
+            </li>
+          );
+        })}
       </ul>
       {found && found.length > shownCount && (
         <button type="button" className="ds-btn" onClick={() => setShownCount(shownCount + PAGE_SIZE)}>
@@ -68,8 +92,8 @@ function NewClip() {
 
   const save = async () => {
     if (text.trim() === "") return;
-    if (text.length > MAX_CLIP_LENGTH) {
-      setProblem(`太长了：${text.length} 字，最多 ${MAX_CLIP_LENGTH} 字`);
+    if (tooLongProblem(text)) {
+      setProblem(tooLongProblem(text));
       return;
     }
     // 先清空再存：存的那一瞬间接着打的字不能被清掉；没存进去就放回来
@@ -110,7 +134,7 @@ function NewClip() {
         存下
       </button>
       {problem && (
-        <p role="alert" className="clip-new-problem">
+        <p role="alert" className="clip-problem">
           {problem}
         </p>
       )}

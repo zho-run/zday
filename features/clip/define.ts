@@ -5,6 +5,9 @@ import { type SyncRow, type SyncTable, syncRowShape } from "#core/sync-table.ts"
 /** 单条最多这么多字。 */
 export const MAX_CLIP_LENGTH = 100_000;
 
+export const tooLongProblem = (text: string): string | null =>
+  text.length > MAX_CLIP_LENGTH ? `太长了：${text.length} 字，最多 ${MAX_CLIP_LENGTH} 字` : null;
+
 export interface Clip extends SyncRow {
   text: string;
   /** 单独一个链接时的网页标题，由服务器去取。 */
@@ -20,9 +23,9 @@ export const clipTable: SyncTable<Clip> = {
   schema: z.looseObject({
     ...syncRowShape,
     text: z.string().min(1).max(MAX_CLIP_LENGTH),
-    linkTitle: z.string().nullable().default(null),
+    linkTitle: z.string().max(500).nullable().default(null),
     source: z.enum(["me", "agent"]).default("me"),
-    sourceLabel: z.string().nullable().default(null),
+    sourceLabel: z.string().max(100).nullable().default(null),
   }),
   columns: {
     text: { column: "text" },

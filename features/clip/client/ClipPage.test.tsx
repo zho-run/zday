@@ -1,13 +1,25 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { copyText } from "#foundation/client/copy-text.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
-import { LocalDbContext, listRows, saveRow } from "#foundation/client/rows.ts";
-import { type Clip, clipTable } from "../define.ts";
+import { LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { type Clip, clipTable, MAX_CLIP_LENGTH } from "../define.ts";
 import { ClipPage } from "./ClipPage.tsx";
 import { filterClips } from "./filter-clips.ts";
+
+vi.mock("#foundation/client/copy-text.ts", () => ({ copyText: vi.fn() }));
 
 let dbCount = 0;
 let db: LocalDb;
@@ -15,7 +27,10 @@ let db: LocalDb;
 beforeEach(() => {
   db = new LocalDb({ tables: [clipTable], name: `clip-page-${++dbCount}` });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const open = () =>
   render(
@@ -25,6 +40,24 @@ const open = () =>
   );
 const savedTexts = async () => (await listRows(db, clipTable)).map(({ text }) => text);
 const input = () => screen.getByLabelText<HTMLTextAreaElement>("存点什么");
+const editor = () => screen.getByLabelText<HTMLTextAreaElement>("改内容");
+const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+/** 存一条，打开页面，点开它的编辑框。 */
+const openEditor = async (text: string) => {
+  const clip = await saveRow(db, clipTable, { text });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "编辑" }));
+  return clip;
+};
+const breakStorage = () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const fail = () => {
+    throw new Error("存储满了");
+  };
+  db.rows.hook("creating", fail);
+  db.rows.hook("updating", fail);
+  db.rows.hook("deleting", fail);
+};
 
 test("输入法选词的回车不存，之后的回车存一条并清空", async () => {
   open();
@@ -51,15 +84,22 @@ test("Shift 加回车是换行；全是空白不存", async () => {
 });
 
 test("没存进去时，打的字还在", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
-  db.rows.hook("creating", () => {
-    throw new Error("存储满了");
-  });
+  breakStorage();
   open();
   fireEvent.change(input(), { target: { value: "重要的话" } });
   fireEvent.keyDown(input(), { key: "Enter" });
   expect((await screen.findByRole("alert")).textContent).toContain("没存进去");
   expect(input().value).toBe("重要的话");
+});
+
+test("没存进去，这时又打了几个字：两段都在", async () => {
+  breakStorage();
+  open();
+  fireEvent.change(input(), { target: { value: "前一条" } });
+  fireEvent.keyDown(input(), { key: "Enter" });
+  fireEvent.change(input(), { target: { value: "正在打的" } });
+  await screen.findByRole("alert");
+  expect(input().value).toBe("前一条\n正在打的");
 });
 
 test("先显示 100 条；更早的也搜得到", async () => {
@@ -73,8 +113,56 @@ test("先显示 100 条；更早的也搜得到", async () => {
   await userEvent.type(screen.getByLabelText("搜索随手存"), "最早");
   await screen.findByText("最早的那条");
   await userEvent.clear(screen.getByLabelText("搜索随手存"));
-  await userEvent.click(screen.getByRole("button", { name: /显示更多/ }));
+  await click(/显示更多/);
   expect(screen.getAllByRole("listitem")).toHaveLength(101);
+  // 换个找法，又从 100 条开始
+  await userEvent.type(screen.getByLabelText("搜索随手存"), "条");
+  await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(100));
+});
+
+test("点「链接」只剩链接，点「文字」只剩文字", async () => {
+  for (const text of ["https://a.com", "买牛奶"]) await saveRow(db, clipTable, { text });
+  open();
+  await screen.findByText("买牛奶");
+  const shown = () => screen.getAllByRole("listitem").map((item) => item.querySelector("a, p")?.textContent);
+  await click("链接");
+  expect(shown()).toEqual(["https://a.com"]);
+  await click("文字");
+  expect(shown()).toEqual(["买牛奶"]);
+});
+
+test("长文先折起来，展开看得到全文", async () => {
+  await saveRow(db, clipTable, { text: `${"长".repeat(400)}结尾` });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "展开" }));
+  expect(screen.getByRole("listitem").textContent).toContain("结尾");
+  await click("收起");
+  expect(screen.getByRole("listitem").textContent).not.toContain("结尾");
+});
+
+test("复制成没成要说对；连着点，提示从最后一次算起", async () => {
+  await saveRow(db, clipTable, { text: "取用" });
+  open();
+  const button = await screen.findByRole("button", { name: "复制" });
+  const copy = async (isCopied: boolean) => {
+    vi.mocked(copyText).mockResolvedValueOnce(isCopied);
+    await act(async () => void fireEvent.click(button));
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await copy(true);
+    expect(button.textContent).toBe("已复制");
+    act(() => void vi.advanceTimersByTime(1_000));
+    await copy(true);
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(button.textContent).toBe("已复制");
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(button.textContent).toBe("复制");
+    await copy(false);
+    expect(button.textContent).toBe("复制不了");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("删除要点两次", async () => {
@@ -101,6 +189,68 @@ test("改内容：保存后变了，取消不变", async () => {
   await userEvent.click(screen.getByRole("button", { name: "保存" }));
   await screen.findByText("新的");
   expect(await savedTexts()).toEqual(["新的"]);
+});
+
+test("编辑框开着、还没动字，别处改了：跟着变成新内容，点保存也不会盖回去", async () => {
+  const { id } = await openEditor("旧的");
+  await saveRow(db, clipTable, { id, text: "别处改的" });
+  await waitFor(() => expect(editor().value).toBe("别处改的"));
+  await click("保存");
+  expect(await savedTexts()).toEqual(["别处改的"]);
+});
+
+test("改到一半，别处也改了：把别处的摆出来，我点了保存才盖", async () => {
+  const { id } = await openEditor("旧的");
+  fireEvent.change(editor(), { target: { value: "我改的" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await saveRow(db, clipTable, { id, text: "别处改的" });
+  expect((await screen.findByRole("alert")).textContent).toContain("别处改的");
+  expect(editor().value).toBe("我改的");
+  await click("保存");
+  await screen.findByText("我改的");
+  expect(await savedTexts()).toEqual(["我改的"]);
+});
+
+test("改到一半，别处删了：打的字还在，存下就又有了这一条", async () => {
+  const { id, createdAt } = await openEditor("旧的");
+  fireEvent.change(editor(), { target: { value: "我改的" } });
+  await removeRow(db, clipTable, id);
+  expect((await screen.findByRole("alert")).textContent).toContain("删");
+  expect(editor().value).toBe("我改的");
+  await click("保存");
+  await screen.findByText("我改的");
+  expect(await listRows(db, clipTable)).toMatchObject([{ id, text: "我改的", createdAt }]);
+});
+
+test("改到一半去搜索，搜不到这条：编辑框和字都还在", async () => {
+  await openEditor("旧的");
+  fireEvent.change(editor(), { target: { value: "我改的" } });
+  await userEvent.type(screen.getByLabelText("搜索随手存"), "不沾边");
+  expect(editor().value).toBe("我改的");
+});
+
+test("改空了或太长都不能保存，太长的说清楚", async () => {
+  await openEditor("旧的");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "保存" });
+  fireEvent.change(editor(), { target: { value: " " } });
+  expect(save.disabled).toBe(true);
+  fireEvent.change(editor(), { target: { value: "长".repeat(MAX_CLIP_LENGTH + 1) } });
+  expect(save.disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("太长");
+});
+
+test("编辑没存进去、删除没删掉，都说出来", async () => {
+  await openEditor("旧的");
+  breakStorage();
+  fireEvent.change(editor(), { target: { value: "我改的" } });
+  await click("保存");
+  expect((await screen.findByRole("alert")).textContent).toContain("没存进去");
+  expect(editor().value).toBe("我改的");
+  await click("取消");
+  await click("删除");
+  await click("确认删除");
+  expect((await screen.findByRole("alert")).textContent).toContain("没删掉");
+  expect(await savedTexts()).toEqual(["旧的"]);
 });
 
 test("搜索看内容也看网页标题，几个词要全中；能按链接和文字筛", () => {

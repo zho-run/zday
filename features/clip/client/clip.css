@@ -17,10 +17,14 @@
   resize: vertical;
 }
 
-.clip-new-problem {
+.clip-problem {
   align-self: flex-start;
   margin: 0;
   color: var(--color-danger);
+}
+
+.clip-problem p {
+  margin: 0;
 }
 
 .clip-filter {
@@ -65,6 +69,11 @@
 
 .clip-item-link {
   color: var(--color-accent-ink);
+}
+
+.clip-problem .clip-item-text {
+  margin-top: var(--space-2);
+  color: var(--color-ink);
 }
 
 .clip-item-address {

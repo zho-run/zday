@@ -1,21 +1,38 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { LocalDbContext } from "#foundation/client/rows.ts";
 import { RunningSyncContext, type SyncState } from "#foundation/client/sync/run-sync.ts";
 import { featureClients } from "#registry/client.ts";
 import { featureDefines } from "#registry/define.ts";
+import { CrashScreen } from "./CrashScreen.tsx";
 import { Shell } from "./Shell.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
-const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}) => {
+const Hidden = () => <p>藏着的内容</p>;
+const Shown = () => <p>露着的内容</p>;
+const Broken = () => {
+  throw new Error("库打不开");
+};
+
+const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}, address = "/") => {
   const db = new LocalDb({ tables: featureDefines.flatMap(({ tables }) => tables), name: "shell" });
-  const full: SyncState = { phase: "idle", waiting: 0, blocked: 0, lastSyncedAt: null, ...state };
+  const full: SyncState = {
+    phase: "idle",
+    failure: null,
+    waiting: 0,
+    blocked: 0,
+    lastSyncedAt: null,
+    ...state,
+  };
   const sync = {
     getState: () => full,
     subscribe: () => () => undefined,
@@ -25,26 +42,74 @@ const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}
   render(
     <LocalDbContext value={db}>
       <RunningSyncContext value={sync}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[address]}>
           <Shell features={features} />
         </MemoryRouter>
       </RunningSyncContext>
     </LocalDbContext>,
   );
-  return within(screen.getByRole("navigation"))
+  return db;
+};
+const navTitles = () =>
+  within(screen.getByRole("navigation"))
     .getAllByRole("link")
     .map(({ textContent }) => textContent);
-};
 
 test("登记了哪些功能就有哪些入口，首页是第一个，末尾是设置", () => {
   const titles = featureClients.flatMap(({ page }) => (page?.inNav ? [page.title] : []));
-  expect(open(featureClients)).toEqual([...titles, "设置"]);
+  open(featureClients);
+  expect(navTitles()).toEqual([...titles, "设置"]);
   expect(screen.getByRole("link", { current: "page" }).textContent).toBe(titles[0] ?? "设置");
 });
 
+test("不进导航的页面不出现在导航里，但地址打得开", () => {
+  const features = [
+    { id: "hidden", page: { path: "/hidden", title: "藏着的", inNav: false, Component: Hidden } },
+    { id: "no-page" },
+    { id: "shown", page: { path: "/shown", title: "露着的", inNav: true, Component: Shown } },
+  ];
+  open(features);
+  expect(navTitles()).toEqual(["露着的", "设置"]);
+  expect(screen.getByText("露着的内容")).toBeTruthy();
+  cleanup();
+  open(features, {}, "/hidden");
+  expect(screen.getByText("藏着的内容")).toBeTruthy();
+});
+
 test("一个功能都没有时，打开就是设置", () => {
-  expect(open([])).toEqual(["设置"]);
+  open([]);
+  expect(navTitles()).toEqual(["设置"]);
   expect(screen.getByRole("heading", { name: "连接" })).toBeTruthy();
+});
+
+test("放弃改动没写成、连接没存下，都说出来", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const db = open([], { blocked: 1 });
+  db.outbox.hook("deleting", () => {
+    throw new Error("写不进去");
+  });
+  await db.outbox.put({ table: "clips", id: "a", action: "upsert", editedAt: "", blocked: true });
+  fireEvent.click(screen.getByRole("button", { name: "放弃它们" }));
+  fireEvent.click(screen.getByRole("button", { name: /确认放弃/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("没放弃成");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("不让存");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存并连接" }));
+  expect(screen.getAllByRole("alert").map(({ textContent }) => textContent)).toContainEqual(
+    expect.stringContaining("没存下"),
+  );
+});
+
+test("页面画不出来时，说清楚并给个重新打开，不留一片白", () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  render(
+    <CrashScreen>
+      <Broken />
+    </CrashScreen>,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("库打不开");
+  expect(screen.getByRole("button", { name: "重新打开" })).toBeTruthy();
 });
 
 test("令牌不对要在每一页都看得见", () => {
