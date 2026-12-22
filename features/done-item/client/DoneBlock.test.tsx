@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { LocalDbContext, listRows, saveRow } from "#foundation/client/rows.ts";
@@ -19,7 +20,9 @@ afterEach(cleanup);
 const open = () =>
   render(
     <LocalDbContext value={db}>
-      <DoneBlock day="2026-12-23" />
+      <MemoryRouter>
+        <DoneBlock day="2026-12-23" />
+      </MemoryRouter>
     </LocalDbContext>,
   );
 const save = (title: string, doneAt: string) =>
@@ -49,4 +52,19 @@ test("只列这一天的，从早到晚；别的日子删不着", async () => {
       expect.stringContaining("下午的"),
     ]),
   );
+});
+
+test("删掉中间一件，撤销就留在那一行，不跑到列表底下", async () => {
+  for (const [title, hour] of [
+    ["早", "01"],
+    ["中", "02"],
+    ["晚", "03"],
+  ]) {
+    await save(title as string, `2026-12-23T${hour}:00:00.000Z`);
+  }
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "删除「中」" }));
+  await screen.findByText("做完的事 2 件");
+  const rows = () => screen.getAllByRole("listitem", { hidden: true }).map((row) => row.textContent);
+  expect(rows()).toEqual([expect.stringContaining("早"), "已删除「中」撤销", expect.stringContaining("晚")]);
 });

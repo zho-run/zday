@@ -10,6 +10,7 @@ import { describeDay, weekdayName } from "../shared/describe-day.ts";
 import { copyDayPart, searchPart } from "../shared/shell-parts.ts";
 import { BlockBoundary } from "./BlockBoundary.tsx";
 import { dayLabel, dayPath } from "./day-links.ts";
+import { HiddenByReportLine } from "./HiddenByReportLine.tsx";
 import { type HiddenParts, isHidden } from "./hidden-parts.ts";
 
 const COPIED_SHOWN_MS = 1500;
@@ -54,6 +55,7 @@ export function DayPage({ features, defines, hidden, today, timeZone }: Props) {
           )}
         </div>
       </header>
+      {day === today && <HiddenByReportLine defines={defines} hidden={hidden} today={today} />}
       {/* 自己翻到别的天，各块重新来过；跟着今天跨过半夜时不重建，打到一半的字才不会丢 */}
       <div key={pinned ?? "today"} className="day-blocks">
         {blocks.map(({ key, Component }) => (

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { clockOf, dayOf } from "#core/day.ts";
 import type { EditTime } from "#core/edit-time.ts";
 import { useNow, useTimeZone } from "#foundation/client/clock.ts";
+import { type FirstSync, useFirstSync } from "#foundation/client/first-sync.ts";
 import { useLocalDb, useRows } from "#foundation/client/rows.ts";
 import {
   buttonCountPeriod,
@@ -50,7 +51,8 @@ export function PunchBlock() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [panel, setPanel] = useState<"more" | "split" | "category" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  if (!categories || !recent || !counted) return null;
+  const firstSync = useFirstSync();
+  if (!categories || !recent || !counted || !firstSync) return null;
 
   const ordered = orderForButtons(categories, counted, period);
   const latest = latestEnding(recent);
@@ -79,17 +81,7 @@ export function PunchBlock() {
     }, "没记上，再点一次");
   };
 
-  if (ordered.length === 0) {
-    return (
-      <section className="ds-card time-block" aria-label="打点">
-        <h2 className="ds-text-h2">先建几个分类</h2>
-        <p className="time-line">建好以后，点一下分类就记下一段时间。</p>
-        <Link className="ds-btn ds-btn--primary time-link-button" to="/settings#categories">
-          去建分类
-        </Link>
-      </section>
-    );
-  }
+  if (ordered.length === 0) return <NoCategories firstSync={firstSync} />;
 
   // 提示里写的是库里现在的样子：在下面列表改过、在别处删掉的，这里跟着变
   const pieces = receipt?.ids.flatMap((id) => recent.filter((found) => found.id === id)) ?? [];
@@ -108,6 +100,7 @@ export function PunchBlock() {
 
   return (
     <section className="ds-card time-block" aria-label="打点">
+      <h2 className="ds-text-h2">打点</h2>
       <p className="time-next">
         {next
           ? `${clockFrom(next.startAt)} 到现在，${formatDuration(minutesBetween(next.startAt, next.endAt))}`
@@ -213,6 +206,42 @@ export function PunchBlock() {
             />
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+/** 一个能点的分类都没有时。记录还没取回来的设备上不能引导去建：建了就跟服务器上的重复。 */
+function NoCategories({ firstSync }: { firstSync: FirstSync }) {
+  return (
+    <section className="ds-card time-block" aria-label="打点">
+      {firstSync === "ready" && (
+        <>
+          <h2 className="ds-text-h2">先建几个分类</h2>
+          <p className="time-line">建好以后，点一下分类就记下一段时间。</p>
+          <Link className="ds-btn ds-btn--primary time-link-button" to="/settings#categories">
+            去建分类
+          </Link>
+        </>
+      )}
+      {firstSync === "noToken" && (
+        <>
+          <h2 className="ds-text-h2">还没填令牌，去设置里填</h2>
+          <p className="time-line">以前记过的话，填好就能取回来。</p>
+          <Link className="ds-btn ds-btn--primary time-link-button" to="/settings">
+            去设置
+          </Link>
+          <Link className="ds-btn ds-btn--ghost time-link-button" to="/settings#categories">
+            只在这台设备上用，直接建分类
+          </Link>
+        </>
+      )}
+      {firstSync === "fetching" && <h2 className="ds-text-h2">正在取你的记录…</h2>}
+      {firstSync === "stalled" && (
+        <>
+          <h2 className="ds-text-h2">还没取到你的记录</h2>
+          <p className="time-line">连上服务器后会自动取。</p>
+        </>
       )}
     </section>
   );

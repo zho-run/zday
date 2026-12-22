@@ -50,7 +50,7 @@ export function ClipEditor({ opened, current, onClose }: ClipEditorProps) {
       />
       {current === undefined && (
         <p role="alert" className="clip-problem">
-          这条刚在别处删掉了。改了再保存，会重新存下。
+          这条刚在别处删除了。改了再保存，会重新存下。
         </p>
       )}
       {isChangedElsewhere && (

@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -189,4 +190,26 @@ test("全部例行里停用的也在，点得进去", async () => {
   await screen.findByText("每天 · 停用中");
   await click("link", /例行甲/);
   await screen.findByRole("heading", { name: "例行甲" });
+});
+
+test("加例行填到一半离开再回来还在；加上或取消以后清掉", async () => {
+  const name = () => screen.getByLabelText<HTMLInputElement>("名字");
+  open("/routine/new");
+  fireEvent.change(name(), { target: { value: "浇花" } });
+  fireEvent.click(screen.getByRole("button", { name: "加一步" }));
+  fireEvent.change(screen.getByLabelText("第 1 步"), { target: { value: "接水" } });
+  cleanup();
+  open("/routine/new");
+  expect(name().value).toBe("浇花");
+  expect(screen.getByLabelText<HTMLInputElement>("第 1 步").value).toBe("接水");
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  cleanup();
+  open("/routine/new");
+  expect(name().value).toBe("");
+  fireEvent.change(name(), { target: { value: "浇花" } });
+  fireEvent.click(screen.getByRole("button", { name: "加上" }));
+  await waitFor(async () => expect(await listRows(db, routineTable)).toHaveLength(1));
+  cleanup();
+  open("/routine/new");
+  expect(name().value).toBe("");
 });

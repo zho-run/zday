@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FeatureDefine } from "#core/feature-define.ts";
 import { hiddenPartsSetting, keptPartsSetting, timeZoneSetting } from "#core/settings.ts";
@@ -15,6 +15,7 @@ import { Shell } from "./Shell.tsx";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -38,7 +39,18 @@ const sync = {
   stop: () => undefined,
 };
 
-const Address = () => <output aria-label="地址">{useLocation().pathname}</output>;
+function Address() {
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output aria-label="地址">{pathname + hash}</output>
+      <button type="button" onClick={() => navigate(-1)}>
+        浏览器返回
+      </button>
+    </>
+  );
+}
 const address = () => screen.getByRole("status", { name: "地址" }).textContent;
 
 const open = (
@@ -336,8 +348,9 @@ test("搜到的按设置里的时区去那一天，一组最多 20 条", async (
   expect(screen.getByRole("heading", { name: "甲" })).toBeTruthy();
   expect(screen.getAllByRole("link", { name: /第 \d+ 条/ })).toHaveLength(20);
   // UTC 是 20 号 17 点，上海已经是 21 号
+  expect(screen.getByText("还有 5 条，把词写长一点")).toBeTruthy();
   fireEvent.click(first);
-  expect(address()).toBe("/day/2026-12-21");
+  expect(address()).toBe("/day/2026-12-21#0");
 });
 
 test("同一次停在搜索页，改几次词只算搜了一次", async () => {
@@ -382,4 +395,131 @@ test("手机外壳里不给点了没反应的导出按钮", async () => {
   open("/settings", []);
   await screen.findByText("请在电脑上导出。");
   expect(screen.queryByRole("button", { name: "导出全部数据" })).toBeNull();
+});
+
+const goBack = () => fireEvent.click(screen.getByRole("button", { name: "浏览器返回" }));
+
+test("从搜到的结果返回，搜的词和结果都还在，也不再算搜了一次", async () => {
+  const search = async () => [hitAt("a", "找到的那条")];
+  const db = open("/search", [{ id: "alpha", search }]);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "那条" } });
+  fireEvent.click(await screen.findByRole("link", { name: /找到的那条/ }));
+  expect(address()).toBe("/day/2026-12-21#a");
+  goBack();
+  expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("那条");
+  await screen.findByRole("link", { name: /找到的那条/ });
+  await vi.waitFor(async () => expect(await uses(db)).toEqual({ "search:run": 1 }));
+});
+
+test("结果有自己的去处就去那里，不是一律去那一天", async () => {
+  const search = async () => [{ ...hitAt("a", "别处的"), to: "/alpha#a" }];
+  open("/search", [{ ...featureAlpha, search }]);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "别" } });
+  fireEvent.click(await screen.findByRole("link", { name: /别处的/ }));
+  expect(address()).toBe("/alpha#a");
+});
+
+test("搜得慢时说正在搜，不是一片空白像没搜到", async () => {
+  open("/search", [{ id: "alpha", search: () => new Promise<SearchHit[]>(() => undefined) }]);
+  const input = await screen.findByRole("searchbox");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.change(input, { target: { value: "慢" } });
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(screen.queryByText("正在搜…")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(screen.getByText("正在搜…")).toBeTruthy();
+});
+
+/** jsdom 不排版：滚到哪自己记着。 */
+const scrollable = () => {
+  const page = document.querySelector(".shell-page") as HTMLElement;
+  Object.defineProperty(page, "scrollTop", { value: 0, writable: true, configurable: true });
+  return page;
+};
+const scrollTo = (page: HTMLElement, top: number) => {
+  page.scrollTop = top;
+  fireEvent.scroll(page);
+};
+
+test("换页回到顶上，返回时回到原来的位置；再点一次当前的标签也回顶上", async () => {
+  open("/", [featureAlpha]);
+  await screen.findByRole("link", { name: "甲页" });
+  const page = scrollable();
+  const tab = (name: string) => within(screen.getByRole("navigation")).getByRole("link", { name });
+  scrollTo(page, 500);
+  fireEvent.click(tab("甲页"));
+  expect(page.scrollTop).toBe(0);
+  scrollTo(page, 300);
+  fireEvent.click(tab("甲页"));
+  expect(page.scrollTop).toBe(0);
+  scrollTo(page, 200);
+  fireEvent.click(tab("设置"));
+  expect(page.scrollTop).toBe(0);
+  goBack();
+  expect(page.scrollTop).toBe(200);
+  goBack();
+  expect(page.scrollTop).toBe(500);
+  scrollTo(page, 100);
+  fireEvent.click(tab("今天"));
+  expect(page.scrollTop).toBe(0);
+});
+
+function Late() {
+  const [isLoaded, setIsLoaded] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setIsLoaded(true)}>
+        读出来了
+      </button>
+      {isLoaded && <p id="spot">那一处</p>}
+    </>
+  );
+}
+
+test("带锚点打开的滚到那一处，内容晚一步出来也要滚到", async () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled(this.id);
+  };
+  open("/alpha#spot", [
+    { id: "alpha", pages: [{ path: "/alpha", title: "甲页", inNav: true, Component: Late }] },
+  ]);
+  const load = await screen.findByRole("button", { name: "读出来了" });
+  fireEvent.click(load);
+  await vi.waitFor(() => expect(scrolled).toHaveBeenCalledWith("spot"));
+});
+
+const threeDefines = [...twoDefines, defineOf("gamma", "丙")];
+const hiddenLine = () => screen.queryByText(/好久没用，先收起来了/)?.textContent;
+
+test("月报藏了东西，今天页说一声；只说月报藏的，知道了以后再藏别的又说", async () => {
+  stopClockAt(BEFORE_MIDNIGHT);
+  const db = createDb();
+  await saveSetting(db, hiddenPartsSetting, {
+    alpha: { hiddenOn: "2026-12-01", by: "report" },
+    beta: { hiddenOn: "2026-12-02", by: "me" },
+  });
+  open("/", [], { defines: threeDefines, db });
+  await vi.waitFor(() => expect(hiddenLine()).toBe("好久没用，先收起来了：甲"));
+  fireEvent.click(screen.getByRole("button", { name: "知道了" }));
+  expect(hiddenLine()).toBeUndefined();
+  await saveSetting(db, hiddenPartsSetting, {
+    alpha: { hiddenOn: "2026-12-01", by: "report" },
+    gamma: { hiddenOn: "2026-12-22", by: "report" },
+  });
+  await vi.waitFor(() => expect(hiddenLine()).toBe("好久没用，先收起来了：丙"));
+  fireEvent.click(screen.getByRole("button", { name: "放回来" }));
+  await vi.waitFor(() => expect(hiddenLine()).toBeUndefined());
+  expect(Object.keys(await readSetting(db, hiddenPartsSetting))).toEqual(["alpha"]);
+  expect(await readSetting(db, keptPartsSetting)).toEqual({ gamma: "2026-12-22" });
+});
+
+test("翻到过去某天时不提收起来的东西", async () => {
+  stopClockAt(BEFORE_MIDNIGHT);
+  const db = createDb();
+  await saveSetting(db, hiddenPartsSetting, { alpha: { hiddenOn: "2026-12-01", by: "report" } });
+  open("/day/2026-12-20", [], { defines: twoDefines, db });
+  await screen.findByRole("link", { name: "前一天" });
+  await act(() => db.rows.count());
+  expect(hiddenLine()).toBeUndefined();
 });

@@ -3,8 +3,10 @@ import "fake-indexeddb/auto";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { writeConnection } from "#foundation/client/connection.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
-import { createRowReader, LocalDbContext, listRows, saveRow } from "#foundation/client/rows.ts";
+import { createRowReader, LocalDbContext, listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { RunningSyncContext, type SyncState } from "#foundation/client/sync/run-sync.ts";
 import { categoryTable, type TimeEntry, timeDefine, timeEntryTable } from "../define.ts";
 import { CategoriesCard } from "./CategoriesCard.tsx";
 import { EntriesBlock } from "./EntriesBlock.tsx";
@@ -27,6 +29,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -177,8 +180,8 @@ test("删掉后能撤销回来", async () => {
   await addEntry("改", "08:00", "09:00", { note: "别丢" });
   open(<EntriesBlock day="2026-12-23" />);
   await click(/08:00–09:00/);
-  await click("删掉");
-  await screen.findByText("删掉了");
+  await click("删除");
+  await screen.findByText("已删除");
   expect(await entries()).toEqual([]);
   await click("撤销");
   await waitFor(async () => expect(await listRows(db, timeEntryTable)).toMatchObject([{ note: "别丢" }]));
@@ -307,4 +310,134 @@ test("搜索只列有备注的，分类名和备注都能命中", async () => {
   expect(await search("读书")).toEqual(["读书：第三章"]);
   expect(await search("三章")).toEqual(["读书：第三章"]);
   expect(await search("别的")).toEqual([]);
+});
+
+const todayPage = (phase: SyncState["phase"]) => {
+  const state: SyncState = { phase, failure: null, waiting: 0, blocked: 0, lastSyncedAt: null };
+  const sync = {
+    getState: () => state,
+    subscribe: () => () => undefined,
+    restart: () => undefined,
+    realign: async () => undefined,
+    takeServerData: async () => undefined,
+    stop: () => undefined,
+  };
+  return open(
+    <RunningSyncContext value={sync}>
+      <PunchBlock />
+      <EntriesBlock day="2026-12-23" />
+    </RunningSyncContext>,
+  );
+};
+
+test("没填过令牌：说去填令牌，只在这台设备上用的也进得去", async () => {
+  todayPage("refused");
+  await screen.findByText("还没填令牌，去设置里填");
+  expect(screen.queryByText("先建几个分类")).toBeNull();
+  expect(screen.getByRole("link", { name: /直接建分类/ }).getAttribute("href")).toBe("/settings#categories");
+});
+
+test("填了令牌、记录还没取完：不引导建分类、不说没有记录，不然照做就建出重复的", async () => {
+  writeConnection({ baseUrl: "", token: "t" });
+  todayPage("syncing");
+  await screen.findByText("正在取你的记录…");
+  expect(screen.queryByRole("link", { name: /建分类/ })).toBeNull();
+  expect(screen.queryByText("这天还没有记录。")).toBeNull();
+  cleanup();
+  todayPage("offline");
+  await screen.findByText(/还没取到你的记录/);
+  expect(screen.queryByRole("link", { name: /建分类/ })).toBeNull();
+});
+
+test("取完了确实没有分类，才引导建分类", async () => {
+  writeConnection({ baseUrl: "", token: "t" });
+  await db.writeState("syncedOnce", true);
+  await db.rows.clear();
+  todayPage("idle");
+  await screen.findByText("先建几个分类");
+  await screen.findByText("这天还没有记录。");
+});
+
+test("开着补空档的框时过了半夜、同步又改了起点：框不关、字还在，关掉后再换天", async () => {
+  await addCategory("甲");
+  await addEntry("有", "08:00", "09:00");
+  const view = (day: string) => (
+    <LocalDbContext value={db}>
+      <MemoryRouter>
+        <EntriesBlock day={day} />
+      </MemoryRouter>
+    </LocalDbContext>
+  );
+  const { rerender } = render(view("2026-12-23"));
+  await click(/09:00–12:00.*空着/);
+  fill("备注", "打了一半");
+  await saveRow(db, timeEntryTable, { id: "有", endAt: at(23, "09:30") });
+  await screen.findByText("08:00–09:30");
+  rerender(view("2026-12-24"));
+  expect(screen.getByLabelText<HTMLInputElement>("备注").value).toBe("打了一半");
+  expect(screen.getByLabelText<HTMLInputElement>("开始").value).toBe("09:00");
+  await click("取消");
+  await waitFor(() => expect(screen.queryByText("08:00–09:30")).toBeNull());
+});
+
+test("开着改记录的框时过了半夜：框不关、字还在", async () => {
+  await addCategory("甲");
+  await addEntry("有", "08:00", "09:00");
+  const view = (day: string) => (
+    <LocalDbContext value={db}>
+      <MemoryRouter>
+        <EntriesBlock day={day} />
+      </MemoryRouter>
+    </LocalDbContext>
+  );
+  const { rerender } = render(view("2026-12-23"));
+  await click(/08:00–09:00/);
+  fill("备注", "打了一半");
+  rerender(view("2026-12-24"));
+  expect(screen.getByLabelText<HTMLInputElement>("备注").value).toBe("打了一半");
+});
+
+test("开着框的那条在别处被删了：过了半夜照样换到新的一天", async () => {
+  await addCategory("甲");
+  await addEntry("有", "08:00", "09:00");
+  const view = (day: string) => (
+    <LocalDbContext value={db}>
+      <MemoryRouter>
+        <EntriesBlock day={day} />
+      </MemoryRouter>
+    </LocalDbContext>
+  );
+  const { rerender } = render(view("2026-12-23"));
+  await click(/08:00–09:00/);
+  await removeRow(db, timeEntryTable, "有");
+  await waitFor(() => expect(screen.queryByLabelText("备注")).toBeNull());
+  rerender(view("2026-12-24"));
+  await waitFor(() => expect(screen.queryByText(/这里还是/)).toBeNull());
+});
+
+test("编辑时写出多长；跨到第二天又超过 12 小时的，醒目地问一句", async () => {
+  await addCategory("甲");
+  open(<EntriesBlock day="2026-12-21" />);
+  await click(/00:00–24:00.*空着/);
+  fill("开始", "09:00");
+  fill(/^结束/, "10:20");
+  expect(screen.getByText("共 1 小时 20 分").className).not.toContain("time-warn");
+  fill("开始", "14:00");
+  fill(/^结束/, "13:00");
+  expect(screen.getByText("到第二天 13:00，共 23 小时，对吗").className).toContain("time-warn");
+});
+
+test("从搜索点进来的那一条标出来", async () => {
+  await addCategory("甲");
+  await addEntry("找到的", "08:00", "09:00");
+  render(
+    <LocalDbContext value={db}>
+      <MemoryRouter initialEntries={["/day/2026-12-23#找到的"]}>
+        <EntriesBlock day="2026-12-23" />
+      </MemoryRouter>
+    </LocalDbContext>,
+  );
+  const row = (await screen.findByText("08:00–09:00")).closest("li") as HTMLElement;
+  expect(row.id).toBe("找到的");
+  expect(row.hasAttribute("data-hit")).toBe(true);
 });

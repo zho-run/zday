@@ -10,5 +10,7 @@ export async function searchClips(reader: RowReader, query: string): Promise<Sea
     id: clip.id,
     text: (titleOf(clip) ?? clip.text).replace(/\s+/g, " ").slice(0, 80),
     at: clip.createdAt,
+    // 今天页上随手存是收着的，去随手存页面才看得到这一条
+    to: `/clip?q=${encodeURIComponent(query)}#${clip.id}`,
   }));
 }

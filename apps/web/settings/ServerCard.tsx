@@ -147,13 +147,13 @@ async function readUpdate(requests: ServerRequests) {
 }
 
 function describeVersion({ running, updateAvailable }: ServerVersion): string {
-  const name = running ? running.slice(0, 7) : "不明";
-  if (updateAvailable === null) return `服务器版本 ${name}，查不到有没有新版`;
-  return `服务器版本 ${name}，${updateAvailable ? "有新版" : "已是最新"}`;
+  const name = running ? `服务器版本 ${running.slice(0, 7)}` : "服务器没说自己是哪一版";
+  if (updateAvailable === null) return `${name}，查不到有没有新版`;
+  return `${name}，${updateAvailable ? "有新版" : "已是最新"}`;
 }
 
 function describeLoadFailure(error: unknown): string {
   if (error instanceof RefusedError) return "令牌不对，查不到服务器版本";
-  if (error instanceof ServerFailedError) return `查不到服务器版本：${error.message}`;
+  if (error instanceof ServerFailedError) return "服务器出了点问题，查不到版本，过一会儿再打开这页看看";
   return "连不上服务器，查不到版本";
 }

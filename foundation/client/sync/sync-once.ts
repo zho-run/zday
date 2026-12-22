@@ -63,6 +63,7 @@ export async function syncOnce(context: SyncContext): Promise<SyncResult> {
   const pull = first.settled === "caughtUp" ? null : await pullChanges(context);
   // 换了账本：刚才那批没收尾，本机的行也可能刚重新排了队。上面拉的时候已经对齐到新账本，再传一遍
   const again = first.settled === "otherLedger" || pull?.hasSwitched ? await pushWaiting(context) : null;
+  await context.db.writeState("syncedOnce", true);
   return {
     pushed: first.pushed + (again?.pushed ?? 0),
     pulled: pull?.pulled ?? 0,
@@ -99,6 +100,13 @@ export function mergeWithServer(db: LocalDb): Promise<void> {
   });
 }
 
+/** 换成服务器上的时会清掉几条：还没传上去的不清。 */
+export async function countReplaceable(db: LocalDb): Promise<number> {
+  const waiting = await db.outbox.toArray();
+  const kept = await db.rows.bulkGet(waiting.map(({ table, id }): [string, string] => [table, id]));
+  return (await db.rows.count()) - kept.filter((stored) => stored !== undefined).length;
+}
+
 /** 不要本机的，换成服务器上的：清空从头拉，只留还没传上去的，它们会传给新库。 */
 export function replaceWithServer(db: LocalDb): Promise<void> {
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
@@ -106,6 +114,7 @@ export function replaceWithServer(db: LocalDb): Promise<void> {
     const kept = await db.rows.bulkGet(waiting.map(({ table, id }): [string, string] => [table, id]));
     await db.rows.clear();
     await db.rows.bulkPut(kept.filter((stored) => stored !== undefined));
+    await db.state.delete("syncedOnce");
     await readFromStart(db);
   });
 }

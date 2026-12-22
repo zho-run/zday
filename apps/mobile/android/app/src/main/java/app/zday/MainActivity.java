@@ -1,7 +1,9 @@
 package app.zday;
 
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -25,5 +27,23 @@ public class MainActivity extends BridgeActivity {
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(content);
+        followSystemColors();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        followSystemColors();
+    }
+
+    // 系统换深浅色时这个页面不重开（清单里写了 uiMode 自己管），底色和状态栏图标要自己换
+    private void followSystemColors() {
+        int page = ContextCompat.getColor(this, R.color.page_background);
+        getWindow().getDecorView().setBackgroundColor(page);
+        getBridge().getWebView().setBackgroundColor(page);
+        int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        boolean isNight = night == Configuration.UI_MODE_NIGHT_YES;
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
+            .setAppearanceLightStatusBars(!isNight);
     }
 }

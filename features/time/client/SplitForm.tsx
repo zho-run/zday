@@ -60,7 +60,7 @@ export function SplitForm({
           就这么切
         </button>
         <button type="button" className="ds-btn ds-btn--ghost" onClick={onCancel}>
-          算了
+          取消
         </button>
       </div>
     </form>

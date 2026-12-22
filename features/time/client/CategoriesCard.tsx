@@ -1,5 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { type FormEvent, useState } from "react";
 import { changeTogether, saveRow, useLocalDb, useRows } from "#foundation/client/rows.ts";
 import { bySortOrder, type Category, categoryTable } from "../define.ts";
 import { ColorDot } from "./CategoryChoice.tsx";
@@ -25,13 +24,6 @@ export function CategoriesCard() {
   const categories = useRows(categoryTable);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const card = useRef<HTMLElement>(null);
-  const isAsked = useLocation().hash === "#categories";
-  const isLoaded = categories !== undefined;
-  // 从打点那边点「去建分类」过来的，直接滚到这张卡片
-  useEffect(() => {
-    if (isAsked && isLoaded) card.current?.scrollIntoView?.();
-  }, [isAsked, isLoaded]);
   if (!categories) return null;
 
   const attempt = async (act: () => Promise<unknown>) => {
@@ -173,7 +165,7 @@ export function CategoriesCard() {
   const shownGroups = groups.filter(({ archivedAt }) => !archivedAt);
   const archived = categories.filter(({ archivedAt }) => archivedAt).sort(bySortOrder);
   return (
-    <section className="ds-card settings-card time-card" id="categories" ref={card} aria-label="分类">
+    <section className="ds-card settings-card time-card" id="categories" aria-label="分类">
       <h2 className="ds-text-h2">分类</h2>
       <p className="ds-text-caption">
         先建分组（比如「工作」「生活」），再在分组里加分类。打点按钮上的是分类。

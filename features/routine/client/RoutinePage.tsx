@@ -114,7 +114,7 @@ function RoutineSettings({ routine, today }: { routine: Routine; today: Day }) {
         </button>
         {isDirty && (
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setChanges({})}>
-            不改了
+            取消
           </button>
         )}
         {isSaved && (
