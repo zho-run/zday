@@ -33,6 +33,9 @@
     "gate": "node scripts/gate.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "catalog:",
+    "@capacitor/core": "catalog:",
+    "@capacitor/keyboard": "catalog:",
     "@hono/node-server": "^2.1.13",
     "better-sqlite3": "^12.11.1",
     "dexie": "^4.4.7",

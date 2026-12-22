@@ -1,10 +1,17 @@
 import { expect, test } from "vitest";
 import { PAGE_LIMIT, type PushResponse } from "#core/sync-protocol.ts";
+import { replaceLedgerId } from "#foundation/server/ledger.ts";
 import { type Pebble, pebbleTable } from "#foundation/testing/toy-tables.ts";
 import { createTwoDevices } from "#foundation/testing/two-devices.ts";
 import { LocalDb } from "../local-db.ts";
 import { listRows } from "../rows.ts";
-import { discardBlocked, LedgerBehindError } from "./sync-once.ts";
+import {
+  discardBlocked,
+  LedgerBehindError,
+  LedgerReplacedError,
+  mergeWithServer,
+  replaceWithServer,
+} from "./sync-once.ts";
 
 const texts = (rows: Pebble[]) => rows.map(({ text }) => text);
 const rejectAll = (reply: PushResponse) => ({
@@ -67,7 +74,23 @@ test("服务器还不认识的表：先留着，等它升级后自动传上去",
   expect(texts(await b.list(pebbleTable))).toEqual(["先存着"]);
 });
 
-test("服务器换了库：本机清空重拉，没传的留下来传给新库", async () => {
+test("服务器的数据丢了、从空库重新开始：设备停下来问，不把仅剩的一份也清掉；选了传上去就全回来", async () => {
+  const { a, b, restartServer } = createTwoDevices();
+  await a.save(pebbleTable, { text: "一" });
+  await a.save(pebbleTable, { text: "二" });
+  await a.sync();
+  await b.sync();
+  restartServer({ newLedger: true });
+  await expect(a.sync()).rejects.toThrow(LedgerReplacedError);
+  expect(texts(await a.list(pebbleTable)).sort()).toEqual(["一", "二"]);
+  await mergeWithServer(a.db);
+  expect(await a.sync()).toMatchObject({ waiting: 0 });
+  await replaceWithServer(b.db);
+  await b.sync();
+  expect(texts(await b.list(pebbleTable)).sort()).toEqual(["一", "二"]);
+});
+
+test("服务器换了库，选用服务器上的：本机清空重拉，没传的留下来传给新库", async () => {
   const { a, b, restartServer } = createTwoDevices();
   await a.save(pebbleTable, { text: "旧库里的" });
   await a.sync();
@@ -75,7 +98,9 @@ test("服务器换了库：本机清空重拉，没传的留下来传给新库",
   await b.save(pebbleTable, { text: "还没传的" });
   restartServer({ newLedger: true });
   await a.save(pebbleTable, { text: "先到新库的" });
+  await replaceWithServer(a.db);
   await a.sync();
+  await replaceWithServer(b.db);
   await b.sync();
   expect(texts(await b.list(pebbleTable)).sort()).toEqual(["先到新库的", "还没传的"].sort());
   await a.sync();
@@ -115,8 +140,8 @@ test("账本变短停下之后，放弃不收的改动也不会让它绕过去",
   await expect(a.sync()).rejects.toThrow(LedgerBehindError);
 });
 
-test("服务器换了库，旧服务器的回执才到：没传的还留着，会传给新库", async () => {
-  const { a, b, server, restartServer } = createTwoDevices();
+test("服务器恢复了旧备份，恢复前的回执才到：没传的还留着，会传给恢复后的库", async () => {
+  const { a, b, server, serverDb, restartServer } = createTwoDevices();
   await a.save(pebbleTable, { text: "早就传过的" });
   await a.sync();
   await b.sync();
@@ -131,15 +156,19 @@ test("服务器换了库，旧服务器的回执才到：没传的还留着，�
     }
     if (hasSwapped) return undefined;
     hasSwapped = true;
+    const formerId = server().ledgerId;
     restartServer({ newLedger: true });
+    replaceLedgerId(serverDb(), [formerId]);
+    restartServer();
     swapped.resolve();
     return otherTab?.then(() => undefined);
   });
   otherTab = a.sync();
   await a.save(pebbleTable, { text: "路上的" });
   expect(await a.sync()).toMatchObject({ waiting: 0 });
+  await a.sync();
   await b.sync();
-  expect(texts(await b.list(pebbleTable))).toEqual(["路上的"]);
+  expect(texts(await b.list(pebbleTable)).sort()).toEqual(["路上的", "早就传过的"].sort());
 });
 
 test("翻页之间本机又改了：不被后一页盖掉", async () => {

@@ -1,0 +1,282 @@
+.routine-block,
+.routine-page,
+.routine-section,
+.routine-history,
+.routine-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.routine-block {
+  padding: var(--space-4);
+}
+
+.routine-page {
+  gap: var(--space-5);
+}
+
+.routine h1,
+.routine h2 {
+  overflow-wrap: anywhere;
+}
+
+.routine p {
+  margin: 0;
+}
+
+/* 手指点的东西至少 44 */
+.routine .ds-btn,
+.routine .ds-input:not(textarea),
+.routine-link {
+  min-height: 44px;
+}
+
+.routine .ds-btn,
+.routine-link {
+  text-decoration: none;
+}
+
+.routine-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 0 var(--space-2);
+  color: var(--color-accent-ink);
+}
+
+.routine-head,
+.routine-bar,
+.routine-row,
+.routine-step,
+.routine-past,
+.routine-step-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.routine-head > :first-child {
+  margin-right: auto;
+}
+
+.routine-bar {
+  flex-wrap: wrap;
+}
+
+.routine-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routine-list:empty {
+  display: none;
+}
+
+.routine-item + .routine-item {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.routine-tick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.routine-tick input,
+.routine-step input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.routine-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.routine-title {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.routine-over .routine-title,
+.routine-over .routine-tick,
+.routine-caret {
+  color: var(--color-ink-3);
+}
+
+.routine-caret {
+  flex: none;
+}
+
+.routine-more {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 var(--space-2) var(--space-8);
+}
+
+.routine-step {
+  gap: var(--space-3);
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.routine-step input {
+  flex: none;
+}
+
+.routine-over .routine-tick input {
+  opacity: 0.6;
+}
+
+.routine-past {
+  min-height: 52px;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.routine-past .routine-title {
+  flex: 1;
+}
+
+.routine-problem {
+  color: var(--color-danger);
+}
+
+.routine-field {
+  gap: var(--space-1);
+  color: var(--color-ink-2);
+}
+
+.routine-number {
+  width: 72px;
+}
+
+.routine-weekdays,
+.routine-steps {
+  /* fieldset 默认按内容撑宽，手机上步骤那一行会顶出屏幕 */
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routine-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  max-width: 420px;
+}
+
+.routine .routine-weekdays .ds-btn {
+  padding: 0;
+}
+
+.routine .routine-weekday-on,
+.routine .routine-weekday-on:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.routine-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.routine .routine-step-edit .ds-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.routine .routine-step-edit .ds-btn {
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
+
+.routine-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  max-width: 420px;
+}
+
+.routine-grid-head {
+  color: var(--color-ink-3);
+  font-size: var(--text-size-caption);
+  text-align: center;
+}
+
+.routine-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: var(--text-size-caption);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* 四种样子除了颜色还差在记号和边框上，分不清颜色也看得出 */
+.routine-cell-done {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.routine-cell-missed {
+  border: 2px dashed var(--color-warn);
+  color: var(--color-ink);
+}
+
+.routine-cell-skipped {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.routine-cell-pending {
+  border: 2px solid var(--color-accent-ink);
+}
+
+.routine-cell-today .routine-cell-date {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.routine-cell-mark {
+  min-height: 1.2em;
+  font-size: var(--text-size-body);
+}

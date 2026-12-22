@@ -1,0 +1,8 @@
+[Unit]
+Description=zday self update (pull image + recreate)
+
+[Service]
+Type=oneshot
+Environment=DATA_DIR=__DATA_DIR__
+Environment=COMPOSE_DIR=__COMPOSE_DIR__
+ExecStart=/usr/local/bin/zday-update.sh

@@ -41,3 +41,10 @@ export const hiddenPartsSetting: SettingDefine<Record<string, { hiddenOn: string
   schema: z.record(z.string(), z.object({ hiddenOn: daySchema, by: z.enum(["me", "report"]) })),
   fallback: {},
 };
+
+/** 用户自己放回来的：编号 → 哪天放回来的。30 天内月报不再自动藏它。 */
+export const keptPartsSetting: SettingDefine<Record<string, string>> = {
+  key: "keptParts",
+  schema: z.record(z.string(), daySchema),
+  fallback: {},
+};

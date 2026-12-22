@@ -98,6 +98,29 @@ test("断网时把一段挪走、原处另记一段：联网后服务器不能�
   expect(await settle(devices)).toEqual(["新[4,6)", "旧[20,22)"]);
 });
 
+test("挪走一段、原处补一段、又改了挪走那段的备注：同样不多切出一块", async () => {
+  const devices = createDevices();
+  await devices.a.save(0, 10, "旧", "z");
+  await devices.a.sync();
+  await devices.a.save(20, 22, "旧", "z");
+  await devices.a.save(4, 6, "新", "a");
+  await devices.a.note("z", "补一句");
+  expect(await settle(devices)).toEqual(["新[4,6)", "旧[20,22)"]);
+});
+
+test("同一批里后面那行没被收下：它在服务器上的样子照样要给前面的让位", async () => {
+  const devices = createDevices();
+  await devices.a.save(0, 10, "旧", "z");
+  await devices.a.sync();
+  await devices.b.sync();
+  await devices.a.save(20, 22, "旧", "z");
+  await devices.a.save(4, 6, "新", "a");
+  await devices.a.note("z", "补一句");
+  // 另一台改得更晚、先传上去，a 这边对 z 的改动全都作废
+  await devices.b.save(2, 12, "旧", "z");
+  expect(await settle(devices, "ba")).toEqual(["旧[2,12)"]);
+});
+
 test("改起止盖掉别的记录、传上去以后再撤销：服务器跟着回到原样，不多出一块", async () => {
   const devices = createDevices();
   await devices.a.save(4, 6, "盖住的", "a");
@@ -150,5 +173,30 @@ test("两台设备交替乱记、时通时断：最后三处一样，每个小�
       [...covered].sort(([x], [y]) => x - y),
       `种子 ${seed}`,
     ).toEqual([...owners].sort(([x], [y]) => x - y));
+  }
+});
+
+test("再加上乱挪、乱补备注、乱删：三处仍然一样，任何时刻都不叠着两条", async () => {
+  for (let seed = 101; seed <= 125; seed += 1) {
+    const devices = createDevices();
+    const random = randomFrom(seed);
+    for (let step = 0; step < 16; step += 1) {
+      const device = random(2) === 0 ? devices.a : devices.b;
+      const known = byId(await device.list());
+      const picked = known[random(Math.max(known.length, 1))];
+      const from = random(20);
+      const act = random(5);
+      if (picked && act === 0) await device.save(from, from + 1 + random(6), picked.categoryId, picked.id);
+      else if (picked && act === 1) await device.note(picked.id, `第${step}次`);
+      else if (picked && act === 2) await device.remove(picked.id);
+      else await device.save(from, from + 1 + random(6), `第${step}次`);
+      if (random(4) === 0) await device.sync();
+    }
+    await settle(devices, seed % 2 === 0 ? "ab" : "ba");
+    const ordered = [...devices.serverRows()].sort((x, y) => (x.startAt < y.startAt ? -1 : 1));
+    for (const [index, entry] of ordered.entries()) {
+      const next = ordered[index + 1];
+      if (next) expect(entry.endAt <= next.startAt, `种子 ${seed} 叠了两条`).toBe(true);
+    }
   }
 });

@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for zday update request
+
+[Path]
+PathExists=__DATA_DIR__/update/update-request
+
+[Install]
+WantedBy=multi-user.target

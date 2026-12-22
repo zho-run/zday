@@ -107,6 +107,7 @@ export function createRowStore(
     access: TableAccess,
     change: PushChange & { action: "upsert" },
     now: EditTime,
+    waiting: WaitingRows,
   ): PushOutcome => {
     const { table, id, fields } = change;
     const editedAt = clampEditTime(change.editedAt, now);
@@ -131,7 +132,7 @@ export function createRowStore(
     if (before?.row) keepOldVersion(table, id, before.row, "edited", now);
     access.write(parsed.data);
     ledger.record(table, id);
-    tidyByTable.get(table)?.(createTidyContext(access, now), parsed.data);
+    tidyByTable.get(table)?.(createTidyContext(access, now, waiting), parsed.data);
     return { table, id, result: "applied" };
   };
 
@@ -152,7 +153,7 @@ export function createRowStore(
     return asSent ? outcome : { ...outcome, current };
   };
 
-  const createTidyContext = (access: TableAccess, now: EditTime): ServerTidyContext => {
+  const createTidyContext = (access: TableAccess, now: EditTime, waiting: WaitingRows): ServerTidyContext => {
     const table = access.table.name;
     const keepBefore = (id: string): SyncRow | null => {
       const before = access.read(id);
@@ -160,7 +161,8 @@ export function createRowStore(
       return before;
     };
     return {
-      find: access.find,
+      find: (where, ...values) =>
+        access.find(where, ...values).filter(({ id }) => !waiting.has(rowKey(table, id))),
       put: (row) => {
         const next = access.table.schema.parse(row);
         keepBefore(row.id);
@@ -196,16 +198,28 @@ export function createRowStore(
   };
 
   // better-sqlite3 的事务套在事务里就是保存点：这一条出错只退这一条
-  const applyChange = db.transaction((change: PushChange, now: EditTime): PushOutcome => {
-    const access = accessByTable.get(change.table);
-    if (!access) return { table: change.table, id: change.id, result: "rejected", reason: "unknown_table" };
-    return change.action === "upsert" ? upsertRow(access, change, now) : deleteRow(access, change, now);
+  const applyChange = db.transaction(
+    (change: PushChange, now: EditTime, waiting: WaitingRows): PushOutcome => {
+      const access = accessByTable.get(change.table);
+      if (!access) return { table: change.table, id: change.id, result: "rejected", reason: "unknown_table" };
+      return change.action === "upsert"
+        ? upsertRow(access, change, now, waiting)
+        : deleteRow(access, change, now);
+    },
+  );
+
+  /** 等着的时候别的行没跟它让位，它自己又没被收下，就照它在库里的样子补让一次。 */
+  const tidyLeftBehind = db.transaction(({ table, id }: PushOutcome, now: EditTime) => {
+    const access = accessByTable.get(table);
+    const row = access?.read(id);
+    if (access && row) tidyByTable.get(table)?.(createTidyContext(access, now, new Set()), row);
   });
 
   const push = db.transaction((request: PushRequest, at: Date): PushResponse => {
     const now = at.toISOString();
     const answer = (settled: readonly PushOutcome[], appliedCount: number): PushResponse => ({
       ledgerId: ledger.ledgerId,
+      formerLedgerIds: ledger.formerLedgerIds,
       serverTime: now,
       latestSeq: ledger.latestSeq(),
       appliedCount,
@@ -215,15 +229,18 @@ export function createRowStore(
     const receipt = selectReceipt.get(request.requestId) as string | undefined;
     if (receipt !== undefined) return answer(JSON.parse(receipt) as PushOutcome[], 0);
 
+    const waiting = new Set(request.changes.map(({ table, id }) => rowKey(table, id)));
     const settled = request.changes.map((change): PushOutcome => {
+      waiting.delete(rowKey(change.table, change.id));
       try {
-        return applyChange(change, now);
+        return applyChange(change, now, waiting);
       } catch (error) {
         if (!isContentError(error)) throw error;
         console.error(`${change.table}/${change.id} 落库失败，退回给设备：`, error);
         return { table: change.table, id: change.id, result: "rejected", reason: "invalid" };
       }
     });
+    for (const outcome of settled) if (outcome.result !== "applied") tidyLeftBehind(outcome, now);
     pruneReceipts.run(new Date(at.getTime() - RECEIPT_KEPT_MS).toISOString());
     saveReceipt.run(request.requestId, JSON.stringify(settled), now);
     return answer(settled, settled.filter(({ result }) => result === "applied").length);
@@ -249,7 +266,9 @@ export function createRowStore(
       nextSince = seq;
     }
     if (!hasMore) nextSince = latestSeq;
-    return { ledgerId: ledger.ledgerId, serverTime: now.toISOString(), latestSeq, hasMore, nextSince, rows };
+    const { ledgerId, formerLedgerIds } = ledger;
+    const serverTime = now.toISOString();
+    return { ledgerId, formerLedgerIds, serverTime, latestSeq, hasMore, nextSince, rows };
   });
 
   const writeServerFields = db.transaction((table: string, id: string, fields: Record<string, unknown>) => {
@@ -312,6 +331,13 @@ export function createRowStore(
       pruneReplacedRows.run(new Date(now.getTime() - REPLACED_KEPT_MS).toISOString()).changes,
   };
 }
+
+/**
+ * 同一批里还没轮到的行。库里是它们的旧样子，拿来跟刚落的行互相让位，会从早就挪走的地方多切出一块；
+ * 等轮到它们自己落库时再让。
+ */
+type WaitingRows = ReadonlySet<string>;
+const rowKey = (table: string, id: string) => `${table}/${id}`;
 
 const writableFields = (table: SyncTable) =>
   Object.keys(table.columns).filter((field) => !table.serverOnly.includes(field));

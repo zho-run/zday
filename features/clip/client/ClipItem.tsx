@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
 import { copyText } from "#foundation/client/copy-text.ts";
 import { formatMoment } from "#foundation/client/format-time.ts";
+import { recordUse } from "#foundation/client/record-use.ts";
 import { removeRow, useLocalDb } from "#foundation/client/rows.ts";
-import { type Clip, clipTable, linkOf } from "../define.ts";
+import { type Clip, clipTable, linkOf, titleOf } from "../define.ts";
 
 /** 比这长就先折起来。 */
 const FOLD_LENGTH = 400;
 const COPIED_SHOWN_MS = 1500;
 
-export function ClipItem({ clip, onEdit }: { clip: Clip; onEdit: () => void }) {
+/** 不给 onEdit 就没有「编辑」：今天页上只看和取用。 */
+export function ClipItem({ clip, onEdit }: { clip: Clip; onEdit?: () => void }) {
   const db = useLocalDb();
   const [isUnfolded, setIsUnfolded] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -16,10 +18,13 @@ export function ClipItem({ clip, onEdit }: { clip: Clip; onEdit: () => void }) {
   const [copyResult, setCopyResult] = useState<string | null>(null);
   const copyResultTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const link = linkOf(clip.text);
+  const title = titleOf(clip);
   const isFolded = clip.text.length > FOLD_LENGTH && !isUnfolded;
 
   const copy = async () => {
-    setCopyResult((await copyText(link ?? clip.text)) ? "已复制" : "复制不了");
+    const isCopied = await copyText(link ?? clip.text);
+    if (isCopied) void recordUse(db, "clip", "copy");
+    setCopyResult(isCopied ? "已复制" : "复制不了");
     clearTimeout(copyResultTimer.current);
     copyResultTimer.current = setTimeout(() => setCopyResult(null), COPIED_SHOWN_MS);
   };
@@ -38,8 +43,8 @@ export function ClipItem({ clip, onEdit }: { clip: Clip; onEdit: () => void }) {
     <>
       {link ? (
         <a className="clip-item-link" href={link} target="_blank" rel="noreferrer">
-          {clip.linkTitle ?? link}
-          {clip.linkTitle && <span className="clip-item-address">{link}</span>}
+          {title ?? link}
+          {title && <span className="clip-item-address">{link}</span>}
         </a>
       ) : (
         <p className="clip-item-text">{isFolded ? `${clip.text.slice(0, FOLD_LENGTH)}…` : clip.text}</p>
@@ -61,9 +66,11 @@ export function ClipItem({ clip, onEdit }: { clip: Clip; onEdit: () => void }) {
         <button type="button" className="ds-btn ds-btn--sm" onClick={() => void copy()}>
           {copyResult ?? "复制"}
         </button>
-        <button type="button" className="ds-btn ds-btn--sm ds-btn--ghost" onClick={onEdit}>
-          编辑
-        </button>
+        {onEdit && (
+          <button type="button" className="ds-btn ds-btn--sm ds-btn--ghost" onClick={onEdit}>
+            编辑
+          </button>
+        )}
         {isRemoving ? (
           <button
             type="button"
