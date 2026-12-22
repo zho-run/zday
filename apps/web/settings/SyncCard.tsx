@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { useRunningSync, useSyncState } from "#foundation/client/sync/run-sync.ts";
 import { discardBlocked } from "#foundation/client/sync/sync-once.ts";
@@ -11,6 +11,20 @@ export function SyncCard() {
   const state = useSyncState();
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasDiscardFailed, setHasDiscardFailed] = useState(false);
+  const [realigning, setRealigning] = useState<"no" | "running" | "done" | "failed">("no");
+  const align = async (start: () => Promise<void>) => {
+    setRealigning("running");
+    try {
+      await start();
+    } catch (error) {
+      console.error("没对成：", error);
+      setRealigning("failed");
+    }
+  };
+  // 对完记下来：之后平常的同步不该再让「正在重新对」冒出来
+  useEffect(() => {
+    if (realigning === "running" && state.phase === "idle") setRealigning("done");
+  }, [realigning, state.phase]);
   const discard = async () => {
     setHasDiscardFailed(false);
     try {
@@ -44,9 +58,33 @@ export function SyncCard() {
           {hasDiscardFailed && <Problem>没放弃成，本机的数据写不进去，再试一次</Problem>}
         </>
       )}
-      <button type="button" className="ds-btn" onClick={sync.restart}>
-        现在同步
-      </button>
+      {realigning === "running" && <p className="settings-status">正在重新对…</p>}
+      {realigning === "done" && <p className="settings-status">对完了</p>}
+      {realigning === "failed" && <Problem>没对成，本机的数据写不进去，再试一次</Problem>}
+      {state.phase === "replaced" && (
+        <>
+          <button type="button" className="ds-btn" onClick={() => void align(sync.realign)}>
+            把这台的也传上去
+          </button>
+          <button
+            type="button"
+            className="ds-btn ds-btn--danger"
+            onClick={() => void align(sync.takeServerData)}
+          >
+            用服务器上的，清掉这台的
+          </button>
+        </>
+      )}
+      {state.phase === "behind" && (
+        <button type="button" className="ds-btn" onClick={() => void align(sync.realign)}>
+          重新对一遍
+        </button>
+      )}
+      {state.phase !== "behind" && state.phase !== "replaced" && (
+        <button type="button" className="ds-btn" onClick={sync.restart}>
+          现在同步
+        </button>
+      )}
     </section>
   );
 }

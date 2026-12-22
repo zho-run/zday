@@ -189,6 +189,27 @@ test("服务器的账本变短了：通道自己重连上时就看得出来，�
   await vi.waitFor(() => expect(sync?.getState().phase).toBe("behind"));
 });
 
+test("停在账本变短时重新对一遍：少掉的行回到服务器，接着正常同步", async () => {
+  const database = openDatabase(":memory:");
+  store = createRowStore(database, [pebbleTable], [pebbleServer]);
+  app = createTestApp();
+  sync = startSync(db);
+  await saveRow(db, pebbleTable, { text: "一" });
+  await saveRow(db, pebbleTable, { text: "二" });
+  await vi.waitFor(() => expect(store.latestSeq()).toBe(2));
+  await settle();
+  database.exec("DELETE FROM ledger WHERE seq > 1; DELETE FROM pebbles WHERE text = '二'");
+  sync.restart();
+  await vi.waitFor(() => expect(sync?.getState().phase).toBe("behind"));
+
+  await sync.realign();
+
+  await vi.waitFor(() => expect(sync?.getState()).toMatchObject({ phase: "idle", waiting: 0 }));
+  expect(store.list(pebbleTable).map((row) => (row as Pebble).text)).toContain("二");
+  await saveRow(db, pebbleTable, { text: "三" });
+  await vi.waitFor(() => expect(store.list(pebbleTable)).toHaveLength(3));
+});
+
 test("刚断过网：通道重新连上就立刻去拉，不等退避；普通的「有动静」不打断退避", async () => {
   const say = takeOverStream();
   const answer = fetchApp.getMockImplementation() as Answer;

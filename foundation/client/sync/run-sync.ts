@@ -7,14 +7,26 @@ import type { LocalDb } from "../local-db.ts";
 import { createServerRequests, RefusedError, ServerFailedError, UnreachableError } from "./request.ts";
 import { createSyncSchedule, type RunCause, type RunResult } from "./schedule.ts";
 import { createLedgerStream } from "./stream.ts";
-import { BadReplyError, countOutbox, LedgerBehindError, type SyncRequest, syncOnce } from "./sync-once.ts";
+import {
+  BadReplyError,
+  countOutbox,
+  LedgerBehindError,
+  LedgerReplacedError,
+  mergeWithServer,
+  replaceWithServer,
+  type SyncRequest,
+  syncOnce,
+} from "./sync-once.ts";
+
+type StoppedPhase = "refused" | "behind" | "replaced";
 
 export interface SyncState {
   /**
    * offline：没连上；failed：连上了但没同步成，原因在 failure。这两种会自己再试。
-   * refused：令牌不对；behind：服务器的账本比本机读过的还短。这两种停下等人。
+   * refused：令牌不对；behind：服务器的账本比本机读过的还短；replaced：服务器换了一份不相干的数据。
+   * 这三种停下等人。
    */
-  phase: "idle" | "syncing" | "offline" | "failed" | "refused" | "behind";
+  phase: "idle" | "syncing" | "offline" | "failed" | StoppedPhase;
   failure: string | null;
   waiting: number;
   blocked: number;
@@ -26,6 +38,10 @@ export interface RunningSync {
   subscribe(listener: () => void): () => void;
   /** 现在就同步一轮，停下等人的也重新开始。 */
   restart(): void;
+  /** 停在 behind 或 replaced 时用：本机的行全部重新传一遍，两边合并，然后接着同步。 */
+  realign(): Promise<void>;
+  /** 停在 replaced 时用：不要本机的，换成服务器上的。没传上去的还是会传。 */
+  takeServerData(): Promise<void>;
   stop(): void;
 }
 
@@ -93,6 +109,7 @@ export function startSync(db: LocalDb): RunningSync {
       if (used !== requests) return { ok: false };
       if (error instanceof RefusedError) return waitForPerson("refused");
       if (error instanceof LedgerBehindError) return waitForPerson("behind");
+      if (error instanceof LedgerReplacedError) return waitForPerson("replaced");
       if (error instanceof UnreachableError) {
         setState({ phase: "offline" });
         return { ok: false };
@@ -103,7 +120,7 @@ export function startSync(db: LocalDb): RunningSync {
     }
   };
 
-  const waitForPerson = (phase: "refused" | "behind"): RunResult => {
+  const waitForPerson = (phase: StoppedPhase): RunResult => {
     schedule.setRun(null);
     stream.stop();
     setState({ phase });
@@ -126,7 +143,7 @@ export function startSync(db: LocalDb): RunningSync {
     if (counts.waiting > 0) schedule.notifyWrite();
   });
 
-  const isStopped = () => state.phase === "refused" || state.phase === "behind";
+  const isStopped = () => ["refused", "behind", "replaced"].includes(state.phase);
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") schedule.flushNow();
     else onBack();
@@ -147,6 +164,14 @@ export function startSync(db: LocalDb): RunningSync {
       return () => listeners.delete(listener);
     },
     restart,
+    realign: async () => {
+      await mergeWithServer(db);
+      restart();
+    },
+    takeServerData: async () => {
+      await replaceWithServer(db);
+      restart();
+    },
     stop: () => {
       outbox.unsubscribe();
       document.removeEventListener("visibilitychange", onVisibilityChange);
