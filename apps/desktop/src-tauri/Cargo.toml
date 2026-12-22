@@ -1,0 +1,29 @@
+[package]
+name = "zday-desktop"
+# 装机版本号不看这里：开发是 tauri.conf.json 的 0.0.0，发布时由脚本写进合并配置
+version = "0.0.0"
+description = "zday Windows 外壳"
+edition = "2021"
+license = "Apache-2.0"
+
+[[bin]]
+name = "zday"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# 2.12 之前的版本，中文输入法会让窗口卡死（tao 持锁处理键盘时被同步重入）
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2"
+# 只在 Rust 里用它的 open_url 把外链交给系统浏览器，不注册插件、不给页面开接口
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = false
+strip = true

@@ -30,10 +30,12 @@
     "check:drill": "node scripts/drill.mjs",
     "check:roadmap": "python scripts/docs_snap.py && python scripts/check_roadmap.py docs_local",
     "test": "vitest run",
+    "check:desktop": "pnpm -s build && cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "gate": "node scripts/gate.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@tauri-apps/api": "^2.12.4",
     "better-sqlite3": "^12.11.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",

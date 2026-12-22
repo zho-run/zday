@@ -28,3 +28,4 @@
 - 改的时候：`pnpm typecheck`、`pnpm vitest run <路径>`
 - **收工、合并、推送前一律 `pnpm gate`**，它是唯一的全量门禁，不要逐条列检查代替它。
 - 路线图改过之后：`pnpm check:roadmap`
+- 动过 `apps/desktop/`：再跑 `pnpm check:desktop`（要装 Rust；门禁里只查配置文件）

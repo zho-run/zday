@@ -16,6 +16,10 @@ data/
 # iPhone 工程由 CI 现场生成
 apps/mobile/ios/
 
+# Windows 外壳的编译产物和 Tauri 生成的描述文件
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
 # 本机工具状态
 .claude/
 .dispatch/

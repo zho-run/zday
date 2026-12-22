@@ -1,5 +1,6 @@
 packages:
   - "apps/mobile"
+  - "apps/desktop"
 allowBuilds:
   better-sqlite3: true
   esbuild: true
