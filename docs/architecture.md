@@ -30,6 +30,8 @@ apps → registry → features → foundation → core
 | 随手存   | `clip`      | 粘贴进来、跨设备取用的文字和链接 | 旧版的「速记」       |
 | 做完的事 | `done-item` | 日终从会话里提取的流水           | 旧版的「已完成任务」 |
 | 使用计数 | `usage`     | 每个功能用了几次                 |                      |
+| 使用月报 | `usage`     | 每月一份：用了几次、藏了哪些     | 旧版的「功能探针」   |
+| 放回来   | `keptParts` | 用户放回来的，30 天内不再自动藏  |                      |
 
 旧版的 `task`、`todo`、`occurrence`、`quickNote`、`track`、`goal` 由 `pnpm check:vocabulary` 拦住，只有以后的 `migrate/` 能用。
 
