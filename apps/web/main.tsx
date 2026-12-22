@@ -1,3 +1,7 @@
+// 公用样式要排在最前面，功能自己的样式才盖得住它
+import "./styles/tokens.css";
+import "./styles/components.css";
+import "./shell.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
@@ -7,9 +11,6 @@ import { RunningSyncContext, startSync } from "#foundation/client/sync/run-sync.
 import { featureClients } from "#registry/client.ts";
 import { featureDefines } from "#registry/define.ts";
 import { Shell } from "./Shell.tsx";
-import "./styles/tokens.css";
-import "./styles/components.css";
-import "./shell.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("页面缺少 #root");
