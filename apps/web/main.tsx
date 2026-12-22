@@ -28,6 +28,8 @@ const db = new LocalDb({
   features: featureClients,
 });
 watchLocalDb(db);
+// 请浏览器别在磁盘紧张时清掉本机库：没传上去的只有这一份。不答应也照常用
+void navigator.storage?.persist?.().catch(() => undefined);
 const sync = startSync(db);
 startReportingUses(db, sync);
 // 要赶在第一次渲染前接上

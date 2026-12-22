@@ -148,6 +148,7 @@ async function pushWaiting({ db, request }: SyncContext): Promise<{ pushed: numb
 /**
  * 取一批没传的，按编辑先后。服务器落一行时会让它挤别的行，先改过的那几行得已经是新样子：
  * 比如一段挪走、原处另补一段，顺序反了服务器会从挪走前的旧样子上多切出一块。
+ * 一批只装一张表的：会互相挤的行都在同一张表里，别让几百条别的东西把它们隔到两批去。
  */
 function takeBatch(db: LocalDb, postponed: ReadonlySet<string>): Promise<PushChange[]> {
   return db.transaction("rw", db.rows, db.outbox, async () => {
@@ -158,6 +159,7 @@ function takeBatch(db: LocalDb, postponed: ReadonlySet<string>): Promise<PushCha
     let chars = 0;
     for (const entry of entries) {
       if (batch.length === PAGE_LIMIT) break;
+      if (batch[0] && batch[0].table !== entry.table) continue;
       const change = await toChange(db, entry);
       if (!change) {
         await db.outbox.delete([entry.table, entry.id]);

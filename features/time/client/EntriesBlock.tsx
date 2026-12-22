@@ -24,7 +24,7 @@ import {
   timeEntryTable,
 } from "../define.ts";
 import { ColorDot, colorOf } from "./CategoryChoice.tsx";
-import { type EntryChange, removeEntry, saveEntry, undoChange } from "./change-entries.ts";
+import { type EntryChange, removeEntry, saveEntry, UNDO_REFUSED, undoChange } from "./change-entries.ts";
 import { EntryEditor } from "./EntryEditor.tsx";
 import "./time.css";
 
@@ -202,7 +202,7 @@ function DayEntries({ day }: { day: Day }) {
             className="ds-btn"
             onClick={() =>
               void attempt(async () => {
-                await undoChange(db, done.change);
+                if (!(await undoChange(db, done.change))) setProblem(UNDO_REFUSED);
                 setDone(null);
               })
             }

@@ -76,11 +76,22 @@ test("恢复过旧备份、账本序号变小了：第二天照样拍，不会�
   expect(await backups.takeIfDue()).toMatchObject({ latestSeq: 1 });
 });
 
+test("隔了一个月才又写入：之前那几份每日备份还留着，误删了还有得恢复", async () => {
+  const { backups, write } = setup();
+  write("一");
+  const old = Array.from({ length: 8 }, (_, day) => `zday-2026111${day}T090000Z-daily-1.db`);
+  for (const name of old) writeFileSync(join(folder, name), "");
+  write("二");
+  await backups.takeIfDue();
+  // 连新拍的一共留 7 份
+  expect(names()).toEqual([...old.slice(2), "zday-20261222T090000Z-daily-2.db"]);
+});
+
 test("清理只删过期的每日备份，升级前、恢复前的和认不出的文件都不碰", async () => {
   const { backups, write } = setup();
   write("一");
   const kept = [
-    "zday-20261215T090000Z-daily-1.db",
+    ...[15, 16, 17, 18, 19, 20, 21].map((day) => `zday-202612${day}T090000Z-daily-1.db`),
     "zday-20260101T000000Z-before-upgrade-1.db",
     "zday-20260101T000000Z-before-restore-1.db",
     "zday-20260101T000000Z-daily.db",

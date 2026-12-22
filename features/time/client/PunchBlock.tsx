@@ -23,6 +23,7 @@ import {
   RECENT_COUNT,
   saveEntry,
   splitAt,
+  UNDO_REFUSED,
   undoChange,
 } from "./change-entries.ts";
 import { SplitForm } from "./SplitForm.tsx";
@@ -163,10 +164,10 @@ export function PunchBlock() {
               className="ds-btn"
               onClick={() =>
                 void run(async () => {
-                  await undoChange(db, receipt.change);
+                  const isUndone = await undoChange(db, receipt.change);
                   setReceipt(null);
                   setPanel(null);
-                  setNotice("撤销了");
+                  setNotice(isUndone ? "撤销了" : UNDO_REFUSED);
                 }, "没撤销成，再试一次")
               }
             >

@@ -66,15 +66,26 @@ function recordChange(
   });
 }
 
-/** 撤销：先删多出来的，再把原样写回去。写回算一次新的编辑，别的设备跟着撤。 */
-export function undoChange(db: LocalDb, { before, addedIds }: EntryChange): Promise<void> {
+/**
+ * 撤销：先删多出来的，再把原样写回去。写回算一次新的编辑，别的设备跟着撤。
+ * 那段时间后来又记了别的，就不撤、返回 false：写回去会把后记的盖掉。
+ */
+export function undoChange(db: LocalDb, { before, addedIds }: EntryChange): Promise<boolean> {
   return changeTogether(db, async () => {
+    const own = new Set([...addedIds, ...before.map(({ id }) => id)]);
+    for (const entry of before) {
+      const nowThere = await listEntriesBetween(createRowReader(db), periodOf(entry));
+      if (nowThere.some(({ id }) => !own.has(id))) return false;
+    }
     for (const id of addedIds) await removeRow(db, timeEntryTable, id);
     // 直接改过的那条排最前，先让它缩回原处；顺序反了，别的行写回时会跟它撞上又被裁。
     // 上传也按这个先后，服务器上才不会多切出一段
     for (const entry of before) await saveRow(db, timeEntryTable, entry);
+    return true;
   });
 }
+
+export const UNDO_REFUSED = "这段时间后来又记了别的，撤销会盖掉它，所以没撤";
 
 /** 同一条提示里接着做的改动并进来，撤销时一起退回最开始。 */
 export function mergeChanges(first: EntryChange, next: EntryChange): EntryChange {

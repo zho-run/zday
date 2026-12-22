@@ -8,7 +8,7 @@ import { openDatabase } from "#foundation/server/database.ts";
 import { createRowStore } from "#foundation/server/row-store.ts";
 import { saveEntry, undoChange } from "./client/change-entries.ts";
 import { timeClient } from "./client/index.ts";
-import { type TimeEntry, timeDefine, timeEntryTable } from "./define.ts";
+import { categoryTable, type TimeEntry, timeDefine, timeEntryTable } from "./define.ts";
 import { timeServer } from "./server/index.ts";
 
 const HOUR = 3_600_000;
@@ -46,6 +46,12 @@ function createDevices() {
           tick(),
         ),
       note: (id: string, note: string) => saveRow(db, timeEntryTable, { id, note }, tick()),
+      addCategories: async (count: number) => {
+        for (let index = 0; index < count; index += 1) {
+          const fields = { id: `c${index}`, name: `类 ${index}`, color: "#3b82f6", sortOrder: index };
+          await saveRow(db, categoryTable, fields, tick());
+        }
+      },
       remove: (id: string) => removeRow(db, timeEntryTable, id, tick()),
       list: () => listRows(db, timeEntryTable),
       sync: () => syncOnce({ db, request }),
@@ -119,6 +125,38 @@ test("同一批里后面那行没被收下：它在服务器上的样子照样�
   // 另一台改得更晚、先传上去，a 这边对 z 的改动全都作废
   await devices.b.save(2, 12, "旧", "z");
   expect(await settle(devices, "ba")).toEqual(["旧[2,12)"]);
+});
+
+// 编号决定切出来的后一段排在原行前面还是后面，两头都要试
+test.each(["a", "z"])("一台刚补了备注，另一台没看到、在里面另记一段：不会叠出两条（编号 %s）", async (id) => {
+  const devices = createDevices();
+  await devices.a.save(0, 10, "长", id);
+  await devices.a.sync();
+  await devices.b.sync();
+  await devices.a.note(id, "补一句");
+  await devices.a.sync();
+  await devices.b.save(4, 5, "短", "m");
+  expect(await settle(devices)).toEqual(["长[0,4)", "短[4,5)", "长[5,10)"]);
+});
+
+test("挪走一段、原处补一段，中间隔着几百条别的：不会因为分批传又多切出一块", async () => {
+  const devices = createDevices();
+  await devices.a.save(0, 10, "旧", "z");
+  await devices.a.sync();
+  await devices.a.save(20, 22, "旧", "z");
+  await devices.a.save(4, 6, "新", "a");
+  await devices.a.addCategories(500);
+  await devices.a.note("z", "补一句");
+  expect(await settle(devices)).toEqual(["新[4,6)", "旧[20,22)"]);
+}, 30_000);
+
+test("改短以后又在空出来的地方记了别的：旧的撤销不撤，不会把后记的盖掉", async () => {
+  const { a } = createDevices();
+  await a.save(0, 10, "先记的", "x");
+  const change = await saveEntry(a.db, { id: "x", endAt: hour(5) });
+  await a.save(5, 12, "后记的");
+  expect(await undoChange(a.db, change)).toBe(false);
+  expect(shape(await a.list())).toEqual(["先记的[0,5)", "后记的[5,12)"]);
 });
 
 test("改起止盖掉别的记录、传上去以后再撤销：服务器跟着回到原样，不多出一块", async () => {

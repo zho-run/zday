@@ -208,6 +208,16 @@ export function createRowStore(
     },
   );
 
+  /** 比库里的新，轮到它时会真的换掉库里的样子。 */
+  const willLand = (change: PushChange, now: EditTime): boolean => {
+    const access = accessByTable.get(change.table);
+    if (!access) return false;
+    return isLaterEdit(
+      clampEditTime(change.editedAt, now),
+      readServerRow(access, change.id)?.editedAt ?? null,
+    );
+  };
+
   /** 等着的时候别的行没跟它让位，它自己又没被收下，就照它在库里的样子补让一次。 */
   const tidyLeftBehind = db.transaction(({ table, id }: PushOutcome, now: EditTime) => {
     const access = accessByTable.get(table);
@@ -229,7 +239,10 @@ export function createRowStore(
     const receipt = selectReceipt.get(request.requestId) as string | undefined;
     if (receipt !== undefined) return answer(JSON.parse(receipt) as PushOutcome[], 0);
 
-    const waiting = new Set(request.changes.map(({ table, id }) => rowKey(table, id)));
+    const waiting = new Set(
+      request.changes.filter((change) => willLand(change, now)).map(({ table, id }) => rowKey(table, id)),
+    );
+    const hadToWait = new Set(waiting);
     const settled = request.changes.map((change): PushOutcome => {
       waiting.delete(rowKey(change.table, change.id));
       try {
@@ -240,7 +253,11 @@ export function createRowStore(
         return { table: change.table, id: change.id, result: "rejected", reason: "invalid" };
       }
     });
-    for (const outcome of settled) if (outcome.result !== "applied") tidyLeftBehind(outcome, now);
+    for (const outcome of settled) {
+      if (outcome.result !== "applied" && hadToWait.has(rowKey(outcome.table, outcome.id))) {
+        tidyLeftBehind(outcome, now);
+      }
+    }
     pruneReceipts.run(new Date(at.getTime() - RECEIPT_KEPT_MS).toISOString());
     saveReceipt.run(request.requestId, JSON.stringify(settled), now);
     return answer(settled, settled.filter(({ result }) => result === "applied").length);
@@ -333,8 +350,9 @@ export function createRowStore(
 }
 
 /**
- * 同一批里还没轮到的行。库里是它们的旧样子，拿来跟刚落的行互相让位，会从早就挪走的地方多切出一块；
- * 等轮到它们自己落库时再让。
+ * 同一批里还没轮到、轮到时会换掉库里样子的行。拿它们的旧样子跟刚落的行互相让位，
+ * 会从早就挪走的地方多切出一块；等轮到它们自己落库时再让。
+ * 比库里旧的不算在内：它们落不了库，库里那行就是最后的样子，不参与让位的话同一段时间会叠着两条。
  */
 type WaitingRows = ReadonlySet<string>;
 const rowKey = (table: string, id: string) => `${table}/${id}`;

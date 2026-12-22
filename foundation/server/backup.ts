@@ -61,8 +61,10 @@ export function openBackups(options: {
 
   const pruneDailies = (at: Date) => {
     const oldest = new Date(at.getTime() - keepDays * DAY_MS).toISOString();
-    for (const { name, reason, takenAt } of list()) {
-      if (reason === "daily" && takenAt < oldest) rmSync(join(folder, name), { force: true });
+    // 不管多旧，最近的几份总要留着：隔了很久才又写入，那次写入可能正是误删
+    const dailies = list().filter(({ reason }) => reason === "daily");
+    for (const { name, takenAt } of dailies.slice(keepDays)) {
+      if (takenAt < oldest) rmSync(join(folder, name), { force: true });
     }
   };
 
