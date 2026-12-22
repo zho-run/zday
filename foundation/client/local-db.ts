@@ -1,6 +1,7 @@
 import { Dexie, type Table } from "dexie";
 import type { EditTime } from "#core/edit-time.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
+import type { ClientTidy, FeatureClient } from "./feature-client.ts";
 
 /** 本机存的一行。内容整块放，不认识的表和字段也原样留着：旧 App 收到新东西不会弄丢。 */
 export interface StoredRow {
@@ -24,12 +25,18 @@ export interface LocalStateValues {
   /** 上次对的是哪个账本、读到第几号。 */
   ledgerId: string;
   cursor: number;
-  /** 上次跟服务器说话时它的钟。 */
-  serverTime: EditTime;
+  /** 这台设备见过的最晚时刻：自己上次编辑的、服务器上次的钟。之后的编辑都比它晚。 */
+  latestSeen: EditTime;
   /** 推出去还没收到回执的那一批：内容没变就用同一个编号重发。 */
   lastPush: { requestId: string; signature: string };
   /** 各表的排序规则长什么样；变了就把存的排序值重算一遍。 */
   sortRules: Record<string, string>;
+}
+
+export interface LocalDbOptions {
+  tables: readonly SyncTable[];
+  features?: readonly FeatureClient[];
+  name?: string;
 }
 
 export class LocalDb extends Dexie {
@@ -37,10 +44,12 @@ export class LocalDb extends Dexie {
   declare outbox: Table<OutboxEntry, [string, string]>;
   declare state: Table<{ key: string; value: unknown }, string>;
   readonly syncTables: ReadonlyMap<string, SyncTable>;
+  readonly tidyByTable: ReadonlyMap<string, ClientTidy>;
 
-  constructor(name: string, tables: readonly SyncTable[]) {
+  constructor({ tables, features = [], name = "zday" }: LocalDbOptions) {
     super(name);
     this.syncTables = new Map(tables.map((table) => [table.name, table]));
+    this.tidyByTable = new Map(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
     // 所有功能共用这一套，加功能、加字段都不用升这个版本
     this.version(1).stores({ rows: "[table+id], [table+sort]", outbox: "[table+id]", state: "key" });
     // 开库完成前只有 Dexie 递进来的这个实例能读写，用 this 会互相等死
@@ -79,8 +88,4 @@ export class LocalDb extends Dexie {
       await this.writeState("sortRules", rules);
     });
   }
-}
-
-export function openLocalDb(tables: readonly SyncTable[], name = "zday"): LocalDb {
-  return new LocalDb(name, tables);
 }

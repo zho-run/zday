@@ -7,9 +7,8 @@ export interface TableAccess {
   read(id: string): SyncRow | null;
   write(row: SyncRow): void;
   remove(id: string): void;
-  toRow(record: unknown): SyncRow;
-  /** 查询时要选的列，配合 toRow 用。 */
-  columnList: string;
+  /** 按条件找，条件里写库里的列名，值一律走占位符。 */
+  find(condition: string, ...values: readonly (string | number)[]): SyncRow[];
 }
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -48,8 +47,11 @@ export function openTableAccess(db: Database, table: SyncTable): TableAccess {
 
   return {
     table,
-    columnList,
-    toRow,
+    find: (condition, ...values) =>
+      db
+        .prepare(`SELECT ${columnList} FROM ${quote(table.name)} WHERE ${condition}`)
+        .all(...values)
+        .map(toRow),
     read: (id) => {
       const record = select.get(id);
       return record === undefined ? null : toRow(record);

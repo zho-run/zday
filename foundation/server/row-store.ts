@@ -9,9 +9,9 @@ import type {
   PushResponse,
   ServerRow,
 } from "#core/sync-protocol.ts";
-import type { SyncTable } from "#core/sync-table.ts";
+import type { SyncRow, SyncTable } from "#core/sync-table.ts";
 import { type Database, migrate } from "./database.ts";
-import type { FeatureServer } from "./feature-server.ts";
+import type { FeatureServer, ServerTidy, ServerTidyContext } from "./feature-server.ts";
 import { FOUNDATION_STEPS, openLedger } from "./ledger.ts";
 import { openTableAccess, type TableAccess } from "./table-access.ts";
 
@@ -42,6 +42,8 @@ export function createRowStore(
 
   const ledger = openLedger(db);
   const accessByTable = new Map(tables.map((table) => [table.name, openTableAccess(db, table)]));
+
+  const tidyByTable = new Map<string, ServerTidy>(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
 
   const selectDeleted = db
     .prepare("SELECT edited_at FROM deleted_rows WHERE table_name = ? AND row_id = ?")
@@ -94,7 +96,7 @@ export function createRowStore(
       const resent =
         editedAt === before?.editedAt && isSameContent(writableFields(access.table), fields, before.row);
       if (!resent) keepOldVersion(table, id, fields, "late", now);
-      return { table, id, result: "superseded", current: before ?? undefined };
+      return { table, id, result: "superseded" };
     }
 
     const createdAt = before?.row?.createdAt ?? fields.createdAt ?? editedAt;
@@ -110,13 +112,50 @@ export function createRowStore(
     if (before?.row) keepOldVersion(table, id, before.row, "edited", now);
     access.write(parsed.data);
     ledger.record(table, id);
+    tidyByTable.get(table)?.(createTidyContext(access, now), parsed.data);
+    return { table, id, result: "applied" };
+  };
 
-    const after = readServerRow(access, id);
+  /**
+   * 跟设备手上的不一样，就把最终样子带回去。要等整批落完再取：
+   * 同一批里后面的行可能又压住了它，带中间样子回去，界面会闪一下。
+   */
+  const addCurrent = (change: PushChange, outcome: PushOutcome): PushOutcome => {
+    const access = accessByTable.get(change.table);
+    if (!access || outcome.result === "rejected") return outcome;
+    const current = readServerRow(access, change.id);
+    if (!current) return outcome;
     const asSent =
-      after !== null &&
-      editedAt === change.editedAt &&
-      isSameContent(Object.keys(access.table.columns), fields, after.row);
-    return { table, id, result: "applied", current: asSent ? undefined : (after ?? undefined) };
+      current.editedAt === change.editedAt &&
+      (change.action === "delete"
+        ? current.row === null
+        : isSameContent(Object.keys(access.table.columns), change.fields, current.row));
+    return asSent ? outcome : { ...outcome, current };
+  };
+
+  const createTidyContext = (access: TableAccess, now: EditTime): ServerTidyContext => {
+    const table = access.table.name;
+    const keepBefore = (id: string): SyncRow | null => {
+      const before = access.read(id);
+      if (before) keepOldVersion(table, id, before, "trimmed", now);
+      return before;
+    };
+    return {
+      find: access.find,
+      put: (row) => {
+        const next = access.table.schema.parse(row);
+        keepBefore(row.id);
+        access.write(next);
+        ledger.record(table, row.id);
+      },
+      remove: (id) => {
+        const before = keepBefore(id);
+        if (!before) return;
+        access.remove(id);
+        markDeleted.run(table, id, before.updatedAt);
+        ledger.record(table, id);
+      },
+    };
   };
 
   const deleteRow = (
@@ -128,7 +167,7 @@ export function createRowStore(
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, id);
     if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
-      return { table, id, result: "superseded", current: before ?? undefined };
+      return { table, id, result: "superseded" };
     }
     if (before?.row) keepOldVersion(table, id, before.row, "deleted", now);
     access.remove(id);
@@ -148,7 +187,7 @@ export function createRowStore(
     const receipt = selectReceipt.get(request.requestId) as string | undefined;
     if (receipt !== undefined) return JSON.parse(receipt) as PushResponse;
     const now = at.toISOString();
-    const outcomes = request.changes.map((change): PushOutcome => {
+    const settled = request.changes.map((change): PushOutcome => {
       try {
         return applyChange(change, now);
       } catch (error) {
@@ -157,6 +196,9 @@ export function createRowStore(
         return { table: change.table, id: change.id, result: "rejected", reason: "invalid" };
       }
     });
+    const outcomes = settled.map((outcome, index) =>
+      addCurrent(request.changes[index] as PushChange, outcome),
+    );
     const response: PushResponse = {
       ledgerId: ledger.ledgerId,
       serverTime: now,

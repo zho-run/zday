@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { pullRequestSchema, pushRequestSchema } from "#core/sync-protocol.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
-import { type LocalDb, openLocalDb } from "#foundation/client/local-db.ts";
+import { LocalDb } from "#foundation/client/local-db.ts";
 import { listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
 import {
   type SyncPath,
@@ -11,7 +11,7 @@ import {
 } from "#foundation/client/sync/sync-once.ts";
 import { type Database, openDatabase } from "#foundation/server/database.ts";
 import { createRowStore, type RowStore } from "#foundation/server/row-store.ts";
-import { pebbleServer, pebbleTable } from "./toy-tables.ts";
+import { pebbleServer, pebbleTable, spanClient, spanServer, spanTable } from "./toy-tables.ts";
 
 export interface Device {
   db: LocalDb;
@@ -39,8 +39,8 @@ export interface TwoDevices {
   elapse(ms: number): void;
 }
 
-const TOY_TABLES: readonly SyncTable[] = [pebbleTable];
-const TOY_SERVERS = [pebbleServer];
+const TOY_TABLES: readonly SyncTable[] = [pebbleTable, spanTable];
+const TOY_SERVERS = [pebbleServer, spanServer];
 let openedCount = 0;
 
 /** 两台设备加一个服务器，全在内存里，请求走一遍 JSON，和真的一样只能传得过去的东西。 */
@@ -60,7 +60,11 @@ export function createTwoDevices(options: { tables?: readonly SyncTable[] } = {}
 
   const createDevice = (): Device => {
     openedCount += 1;
-    const db = openLocalDb(clientTables, `two-devices-${openedCount}`);
+    const db = new LocalDb({
+      tables: clientTables,
+      features: [spanClient],
+      name: `two-devices-${openedCount}`,
+    });
     const requests: Device["requests"] = [];
     let offline = false;
     let clockOffset = 0;

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
+import { PAGE_LIMIT } from "#core/sync-protocol.ts";
 import { type Pebble, pebbleTable } from "#foundation/testing/toy-tables.ts";
 import { createTwoDevices } from "#foundation/testing/two-devices.ts";
-import { openLocalDb } from "../local-db.ts";
+import { LocalDb } from "../local-db.ts";
 import { listRows } from "../rows.ts";
 import { discardBlocked, LedgerBehindError } from "./sync-once.ts";
 
@@ -75,6 +76,15 @@ test("服务器换了库：本机清空重拉，没传的留下来传给新库",
   expect(texts(await a.list(pebbleTable))).toEqual(["还没传的"]);
 });
 
+test("服务器换了库，又还不认识这张表：没传的继续留在本机", async () => {
+  const { b, restartServer } = createTwoDevices();
+  await b.sync();
+  await b.save(pebbleTable, { text: "还没传的" });
+  restartServer({ newLedger: true, tables: [] });
+  expect(await b.sync()).toMatchObject({ waiting: 1 });
+  expect(texts(await b.list(pebbleTable))).toEqual(["还没传的"]);
+});
+
 test("服务器从旧备份恢复了：停住报错，本机一个字不动", async () => {
   const { a, serverDb } = createTwoDevices();
   await a.save(pebbleTable, { text: "一" });
@@ -130,6 +140,15 @@ test("服务器不收的：不反复传，别的照传；放弃后回到服务�
   });
 });
 
+test("服务器从没收过的内容被拒收，放弃后就没了", async () => {
+  const { a } = createTwoDevices();
+  await a.save(pebbleTable, { text: "新建就错", note: "撞约束" });
+  expect(await a.sync()).toMatchObject({ blocked: 1 });
+  await discardBlocked(a.db);
+  await a.sync();
+  expect(await a.list(pebbleTable)).toEqual([]);
+});
+
 test("待传登记失败时，内容也不写进去", async () => {
   const { a } = createTwoDevices();
   a.db.outbox.hook("creating", () => {
@@ -154,6 +173,82 @@ test("回执丢了再传：用同一个编号，服务器不重复落库", async
   expect(second).toBe(first);
 });
 
+test("回执丢了、又接着改了同一条：后改的到得了服务器", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "先" });
+  a.onReply(() => {
+    a.onReply(null);
+    throw new Error("回执丢了");
+  });
+  await expect(a.sync()).rejects.toThrow("回执丢了");
+  await a.save(pebbleTable, { id, text: "后" });
+  await a.sync();
+  await b.sync();
+  expect(texts(await b.list(pebbleTable))).toEqual(["后"]);
+});
+
+test("一页装不下的：分批传、分页拉，一条不少", async () => {
+  const { a, b } = createTwoDevices();
+  for (let index = 0; index <= PAGE_LIMIT; index += 1) await a.save(pebbleTable, { text: String(index) });
+  await a.sync();
+  await b.sync();
+  expect(await b.list(pebbleTable)).toHaveLength(PAGE_LIMIT + 1);
+});
+
+test("别处删掉的，这边也没了", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "要删的" });
+  await a.sync();
+  await b.sync();
+  await a.remove(pebbleTable, id);
+  await a.sync();
+  await b.sync();
+  expect(await b.list(pebbleTable)).toEqual([]);
+});
+
+test("钟快的设备：传完后本机存的时刻跟服务器一致，之后的编辑不再停在未来", async () => {
+  const { a } = createTwoDevices();
+  a.setClockOffset(3_600_000);
+  const { id } = await a.save(pebbleTable, { text: "一" });
+  await a.sync();
+  expect((await a.list(pebbleTable))[0]?.updatedAt.startsWith("2026-12-22T08:00")).toBe(true);
+  a.setClockOffset(0);
+  const again = await a.save(pebbleTable, { id, text: "二" });
+  expect(again.updatedAt.startsWith("2026-12-22T08:00")).toBe(true);
+});
+
+test("把系统时间往回调过：还没传时接着改，也比自己上次的编辑晚", async () => {
+  const { a } = createTwoDevices();
+  a.setClockOffset(3_600_000);
+  const first = await a.save(pebbleTable, { text: "一" });
+  a.setClockOffset(0);
+  const second = await a.save(pebbleTable, { text: "二" });
+  expect(second.updatedAt > first.updatedAt).toBe(true);
+});
+
+test("服务器还不认识的字段：别处改过这一行，本机的那个字段也还在", async () => {
+  const { a, b } = createTwoDevices();
+  const { id } = await a.save(pebbleTable, { text: "一", color: "红" } as Partial<Pebble>);
+  await a.sync();
+  await b.sync();
+  await b.save(pebbleTable, { id, text: "二" });
+  await b.sync();
+  await a.sync();
+  expect(await a.list(pebbleTable)).toMatchObject([{ text: "二", color: "红" }]);
+});
+
+test("列表新的在前；改一行不动它的创建时刻；看不懂的行跳过但不删", async () => {
+  const { a } = createTwoDevices();
+  const first = await a.save(pebbleTable, { text: "一" });
+  await a.save(pebbleTable, { text: "二" });
+  await a.save(pebbleTable, { id: first.id, text: "一改" });
+  await a.db.rows.put(a.db.toStored("pebbles", "怪行", { id: "怪行", text: 42 }));
+  const rows = await a.list(pebbleTable);
+  expect(texts(rows)).toEqual(["二", "一改"]);
+  expect(rows[1]?.createdAt).toBe(first.createdAt);
+  expect(await a.db.rows.count()).toBe(3);
+});
+
 test("攒了很多长文：分几批传，每批不超过约一百万字", async () => {
   const { a } = createTwoDevices();
   for (const text of ["一", "二", "三"]) await a.save(pebbleTable, { text, note: "长".repeat(600_000) });
@@ -167,9 +262,9 @@ test("App 升级后认识了新表，之前存的行也按新规则排好", asyn
   await a.save(pebbleTable, { text: "二" });
   const name = a.db.name;
   a.db.close();
-  const oldApp = openLocalDb([], name);
+  const oldApp = new LocalDb({ tables: [], name });
   expect(await oldApp.rows.count()).toBe(2);
   oldApp.close();
-  const newApp = openLocalDb([{ ...pebbleTable, sortKey: (row) => (row as Pebble).text }], name);
+  const newApp = new LocalDb({ tables: [{ ...pebbleTable, sortKey: (row) => (row as Pebble).text }], name });
   expect(texts(await listRows(newApp, pebbleTable, { from: "二", to: "二" }))).toEqual(["二"]);
 });

@@ -1,7 +1,7 @@
 import { Dexie } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, useContext } from "react";
-import { type EditTime, nextEditTime } from "#core/edit-time.ts";
+import { EARLIEST, type EditTime, latestTime, nextEditTime } from "#core/edit-time.ts";
 import type { SyncRow, SyncTable } from "#core/sync-table.ts";
 import type { LocalDb } from "./local-db.ts";
 import { newId } from "./new-id.ts";
@@ -16,7 +16,7 @@ export function saveRow<Row extends SyncRow>(
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
     const id = fields.id ?? newId();
     const before = (await db.rows.get([table.name, id]))?.row;
-    const editedAt = nextEditTime(now, await latestSeenTime(db, table.name, id));
+    const editedAt = await takeEditTime(db, now, before);
     const row = table.schema.parse({
       ...before,
       ...fields,
@@ -24,29 +24,50 @@ export function saveRow<Row extends SyncRow>(
       createdAt: before?.createdAt ?? fields.createdAt ?? editedAt,
       updatedAt: editedAt,
     });
-    await db.rows.put(db.toStored(table.name, id, row));
-    await db.outbox.put({ table: table.name, id, action: "upsert", editedAt });
+    await putEdited(db, table, row);
+    await db.tidyByTable.get(table.name)?.(
+      {
+        between: (range) => listRows(db, table, range),
+        put: (neighbour) => putEdited(db, table, table.schema.parse(neighbour)),
+        remove: async (neighbourId) => {
+          const neighbour = await db.rows.get([table.name, neighbourId]);
+          if (neighbour) await removeEdited(db, table, neighbourId, neighbour.row.updatedAt as EditTime);
+        },
+      },
+      row,
+    );
     return row;
   });
 }
 
 export function removeRow(db: LocalDb, table: SyncTable, id: string, now = new Date()): Promise<void> {
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
-    if (!(await db.rows.get([table.name, id]))) return;
-    const editedAt = nextEditTime(now, await latestSeenTime(db, table.name, id));
-    await db.rows.delete([table.name, id]);
-    await db.outbox.put({ table: table.name, id, action: "delete", editedAt });
+    const before = (await db.rows.get([table.name, id]))?.row;
+    if (before) await removeEdited(db, table, id, await takeEditTime(db, now, before));
   });
 }
 
-/** 这台设备知道的最晚时刻：这一行的、还没传的、服务器的钟。新的编辑一定比它们晚。 */
-async function latestSeenTime(db: LocalDb, table: string, id: string): Promise<EditTime | null> {
-  const row = (await db.rows.get([table, id]))?.row;
-  const waiting = await db.outbox.get([table, id]);
-  const seen = [row?.updatedAt, waiting?.editedAt, await db.readState("serverTime")];
-  return seen
-    .filter((time): time is EditTime => typeof time === "string")
-    .reduce<EditTime | null>((a, b) => (a && a > b ? a : b), null);
+async function putEdited(db: LocalDb, table: SyncTable, row: SyncRow): Promise<void> {
+  await db.rows.put(db.toStored(table.name, row.id, row));
+  await db.outbox.put({ table: table.name, id: row.id, action: "upsert", editedAt: row.updatedAt });
+}
+
+async function removeEdited(db: LocalDb, table: SyncTable, id: string, editedAt: EditTime): Promise<void> {
+  await db.rows.delete([table.name, id]);
+  await db.outbox.put({ table: table.name, id, action: "delete", editedAt });
+}
+
+/** 这次编辑的时刻：比这一行、比这台设备之前的任何编辑、比服务器上次的钟都晚。 */
+async function takeEditTime(
+  db: LocalDb,
+  now: Date,
+  before: Record<string, unknown> | undefined,
+): Promise<EditTime> {
+  const rowTime = (before?.updatedAt as EditTime | undefined) ?? EARLIEST;
+  const seenTime = (await db.readState("latestSeen")) ?? EARLIEST;
+  const editedAt = nextEditTime(now, latestTime(rowTime, seenTime));
+  await db.writeState("latestSeen", editedAt);
+  return editedAt;
 }
 
 export interface RowRange {

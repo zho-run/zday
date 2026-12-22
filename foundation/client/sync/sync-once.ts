@@ -1,4 +1,4 @@
-import type { EditTime } from "#core/edit-time.ts";
+import { type EditTime, latestTime } from "#core/edit-time.ts";
 import {
   PAGE_LIMIT,
   type PushChange,
@@ -137,10 +137,8 @@ function settlePush(db: LocalDb, batch: readonly PushChange[], response: PushRes
     // 编号只为「没收到回执」留着。收到了还沿用，服务器升级后也会一直拿到升级前的旧回执
     await db.state.delete("lastPush");
     await noteServerTime(db, response.serverTime);
-    if (!sameLedger) {
-      await restartFromEmpty(db, response.ledgerId);
-      return false;
-    }
+    // 服务器换了库：接着去拉，拉的那步会清空重来
+    if (!sameLedger) return false;
     // 读数加上这批落库的条数正好到头：中间没有别人的改动，也没有要回传的整理
     const caughtUp = cursor + response.appliedCount === response.latestSeq;
     if (caughtUp) await db.writeState("cursor", response.latestSeq);
@@ -219,7 +217,8 @@ async function writeServerRow(db: LocalDb, { table, id, row }: ServerRow): Promi
   await db.rows.put(db.toStored(table, id, { ...before, ...row }));
 }
 
+/** 对一次钟。本机的钟曾经跑到未来的，传完就跟着服务器回来，不会一直停在未来。 */
 async function noteServerTime(db: LocalDb, serverTime: EditTime): Promise<void> {
-  const known = await db.readState("serverTime");
-  if (known === undefined || serverTime > known) await db.writeState("serverTime", serverTime);
+  const waiting = (await db.outbox.toArray()).map(({ editedAt }) => editedAt);
+  await db.writeState("latestSeen", latestTime(serverTime, ...waiting));
 }

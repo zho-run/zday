@@ -9,6 +9,10 @@ export const editTimeSchema = z
 
 export const EARLIEST: EditTime = "0000-01-01T00:00:00.000Z";
 
+/** 几个时刻里最晚的；一个都没有就是最早。 */
+export const latestTime = (...times: readonly EditTime[]): EditTime =>
+  [EARLIEST, ...times].sort().at(-1) as EditTime;
+
 /** 这次编辑记成什么时刻。设备的钟慢了也要比看到的那一版晚，否则改了等于没改。 */
 export function nextEditTime(now: Date, seen: EditTime | null): EditTime {
   const nowTime = now.toISOString();
