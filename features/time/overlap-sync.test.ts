@@ -1,0 +1,154 @@
+import "fake-indexeddb/auto";
+import { expect, test } from "vitest";
+import { pullRequestSchema, pushRequestSchema } from "#core/sync-protocol.ts";
+import { LocalDb } from "#foundation/client/local-db.ts";
+import { listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
+import { type SyncRequest, syncOnce } from "#foundation/client/sync/sync-once.ts";
+import { openDatabase } from "#foundation/server/database.ts";
+import { createRowStore } from "#foundation/server/row-store.ts";
+import { saveEntry, undoChange } from "./client/change-entries.ts";
+import { timeClient } from "./client/index.ts";
+import { type TimeEntry, timeDefine, timeEntryTable } from "./define.ts";
+import { timeServer } from "./server/index.ts";
+
+const HOUR = 3_600_000;
+const BASE = Date.parse("2026-12-01T00:00:00.000Z");
+const hour = (count: number) => new Date(BASE + count * HOUR).toISOString();
+let openedCount = 0;
+
+/** 两台设备加一个服务器，全在内存里；钟只在这里走。 */
+function createDevices() {
+  let clock = Date.parse("2026-12-22T08:00:00.000Z");
+  const tick = () => new Date(++clock);
+  const store = createRowStore(openDatabase(":memory:"), timeDefine.tables, [timeServer]);
+  const request: SyncRequest = async (path, body) => {
+    const sent = JSON.parse(JSON.stringify(body));
+    const reply =
+      path === "/api/sync/push"
+        ? store.push(pushRequestSchema.parse(sent), tick())
+        : store.pull(pullRequestSchema.parse(sent).since, pullRequestSchema.parse(sent).limit, tick());
+    return JSON.parse(JSON.stringify(reply));
+  };
+  const device = () => {
+    openedCount += 1;
+    const db = new LocalDb({
+      tables: timeDefine.tables,
+      features: [timeClient],
+      name: `time-${openedCount}`,
+    });
+    return {
+      db,
+      save: (from: number, to: number, categoryId: string, id?: string) =>
+        saveRow(
+          db,
+          timeEntryTable,
+          { id, categoryId, startAt: hour(from), endAt: hour(to), via: "manual" },
+          tick(),
+        ),
+      note: (id: string, note: string) => saveRow(db, timeEntryTable, { id, note }, tick()),
+      remove: (id: string) => removeRow(db, timeEntryTable, id, tick()),
+      list: () => listRows(db, timeEntryTable),
+      sync: () => syncOnce({ db, request }),
+    };
+  };
+  return {
+    a: device(),
+    b: device(),
+    serverRows: () => store.list(timeEntryTable),
+  };
+}
+
+type Devices = ReturnType<typeof createDevices>;
+const shape = (entries: TimeEntry[]) =>
+  [...entries]
+    .sort((x, y) => (x.startAt < y.startAt ? -1 : 1))
+    .map(
+      ({ categoryId, startAt, endAt }) =>
+        `${categoryId}[${(Date.parse(startAt) - BASE) / HOUR},${(Date.parse(endAt) - BASE) / HOUR})`,
+    );
+const byId = (entries: TimeEntry[]) => [...entries].sort((x, y) => (x.id < y.id ? -1 : 1));
+
+/** 各同步两遍后，两台设备和服务器逐行相等。 */
+async function settle({ a, b, serverRows }: Devices, order: "ab" | "ba" = "ab") {
+  const pair = order === "ab" ? [a, b] : [b, a];
+  for (const device of [...pair, ...pair]) await device.sync();
+  const server = byId(serverRows());
+  expect(byId(await a.list())).toEqual(server);
+  expect(byId(await b.list())).toEqual(server);
+  return shape(server);
+}
+
+test.each(["ab", "ba"] as const)(
+  "两台断网各记了重叠的一段（%s 先联网）：后记的完整，总时长不多不少",
+  async (order) => {
+    const devices = createDevices();
+    await devices.a.save(0, 10, "先");
+    await devices.b.save(4, 12, "后");
+    expect(await settle(devices, order)).toEqual(["先[0,4)", "后[4,12)"]);
+  },
+);
+
+test("断网时把一段挪走、原处另记一段：联网后服务器不能从挪走前的旧样子多切出一块", async () => {
+  // 编号决定没按时间排时谁先传，让晚改的排前面
+  const devices = createDevices();
+  await devices.a.save(0, 10, "旧", "z");
+  await devices.a.sync();
+  await devices.a.save(20, 22, "旧", "z");
+  await devices.a.save(4, 6, "新", "a");
+  expect(await settle(devices)).toEqual(["新[4,6)", "旧[20,22)"]);
+});
+
+test("改起止盖掉别的记录、传上去以后再撤销：服务器跟着回到原样，不多出一块", async () => {
+  const devices = createDevices();
+  await devices.a.save(4, 6, "盖住的", "a");
+  await devices.a.save(20, 22, "改的", "z");
+  await devices.a.sync();
+  const change = await saveEntry(devices.a.db, { id: "z", startAt: hour(0), endAt: hour(10) });
+  expect(await settle(devices)).toEqual(["改的[0,10)"]);
+  await undoChange(devices.a.db, change);
+  expect(await settle(devices)).toEqual(["盖住的[4,6)", "改的[20,22)"]);
+});
+
+test("开始得很早的长记录（隔了好几天）照样被裁，不会两条叠着", async () => {
+  const { a } = createDevices();
+  await a.save(0, 200, "长");
+  await a.save(150, 151, "新");
+  expect(shape(await a.list())).toEqual(["长[0,150)", "新[150,151)", "长[151,200)"]);
+});
+
+/** 固定种子的随机数，红了能原样重放。 */
+function randomFrom(seed: number) {
+  let state = seed;
+  return (limit: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+}
+
+test("两台设备交替乱记、时通时断：最后三处一样，每个小时归最后写它的那次，不多不少", async () => {
+  for (let seed = 1; seed <= 15; seed += 1) {
+    const devices = createDevices();
+    const random = randomFrom(seed);
+    const owners = new Map<number, string>();
+    for (let step = 0; step < 12; step += 1) {
+      const device = random(2) === 0 ? devices.a : devices.b;
+      const from = random(20);
+      const to = from + 1 + random(6);
+      await device.save(from, to, `第${step}次`);
+      for (let at = from; at < to; at += 1) owners.set(at, `第${step}次`);
+      if (random(4) === 0) await device.sync();
+    }
+    await settle(devices, seed % 2 === 0 ? "ab" : "ba");
+    const covered = new Map<number, string>();
+    for (const { categoryId, startAt, endAt } of devices.serverRows()) {
+      for (let at = (Date.parse(startAt) - BASE) / HOUR; at < (Date.parse(endAt) - BASE) / HOUR; at += 1) {
+        expect(covered.has(at), `种子 ${seed} 第 ${at} 小时叠了两条`).toBe(false);
+        covered.set(at, categoryId);
+      }
+    }
+    expect(
+      [...covered].sort(([x], [y]) => x - y),
+      `种子 ${seed}`,
+    ).toEqual([...owners].sort(([x], [y]) => x - y));
+  }
+});

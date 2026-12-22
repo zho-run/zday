@@ -96,12 +96,15 @@ async function pushWaiting({ db, request }: SyncContext): Promise<{ pushed: numb
   }
 }
 
-/** 取一批没传的。先传谁都行：同一台设备上的行，存下时已经互相让好位了。 */
+/**
+ * 取一批没传的，按编辑先后。服务器落一行时会让它挤别的行，先改过的那几行得已经是新样子：
+ * 比如一段挪走、原处另补一段，顺序反了服务器会从挪走前的旧样子上多切出一块。
+ */
 function takeBatch(db: LocalDb, postponed: ReadonlySet<string>): Promise<PushChange[]> {
   return db.transaction("rw", db.rows, db.outbox, async () => {
-    const entries = (await db.outbox.toArray()).filter(
-      (entry) => !entry.blocked && !postponed.has(entry.table),
-    );
+    const entries = (await db.outbox.toArray())
+      .filter((entry) => !entry.blocked && !postponed.has(entry.table))
+      .sort((a, b) => (a.editedAt < b.editedAt ? -1 : a.editedAt > b.editedAt ? 1 : 0));
     const batch: PushChange[] = [];
     let chars = 0;
     for (const entry of entries) {
