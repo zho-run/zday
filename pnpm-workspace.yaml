@@ -3,3 +3,6 @@ packages:
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+overrides:
+  # better-sqlite3 的下载工具间接依赖；1.3.6 以前有原型污染漏洞
+  "rc>ini": "^1.3.8"
