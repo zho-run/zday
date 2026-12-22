@@ -5,6 +5,7 @@
 
 mod autostart;
 mod commands;
+mod hotkey;
 mod links;
 mod prefs;
 mod updater;
@@ -14,6 +15,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_global_shortcut::ShortcutState;
 
 fn main() {
     tauri::Builder::default()
@@ -28,12 +30,29 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec![autostart::HIDDEN_ARG]),
         ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                // 同一时间只注册一个组合，按下的一定是它
+                .with_handler(|app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        hotkey::press(app);
+                    }
+                })
+                .build(),
+        )
         .manage(window::WindowMemory::default())
+        .manage(hotkey::Hotkey::default())
         .invoke_handler(tauri::generate_handler![
             commands::desktop_status,
             commands::set_autostart,
             commands::check_update,
             commands::install_update,
+            commands::set_up_hotkey,
+            commands::set_hotkey,
+            commands::show_hotkey_window,
+            commands::close_hotkey_window,
+            commands::show_main_window,
+            commands::pending_press,
         ])
         .setup(|app| {
             add_tray(app)?;
@@ -44,8 +63,16 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 以后加的小窗口照常开关、不记位置
-            if window.label() != window::MAIN {
+            if window.label() == hotkey::BAR {
+                match event {
+                    // 点到别处就收起，什么都不记
+                    WindowEvent::Focused(false) => hotkey::close(window.app_handle()),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        hotkey::close(window.app_handle());
+                    }
+                    _ => {}
+                }
                 return;
             }
             match event {

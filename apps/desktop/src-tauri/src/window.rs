@@ -2,9 +2,11 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+use tauri::utils::config::WindowConfig;
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder, Window,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window,
 };
 
 use crate::links::{self, LinkTarget};
@@ -28,38 +30,8 @@ struct Memory {
 }
 
 /// 建主窗口并摆回上次的位置；`hidden` 时只躲在托盘里。
-/// 窗口不让配置文件自动建（create: false），因为拦外链只能在创建时挂上。
 pub fn open_main_window(app: &AppHandle, hidden: bool) -> tauri::Result<()> {
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == MAIN)
-        .expect("tauri.conf.json 里要有 main 窗口");
-    let dev_server = app
-        .config()
-        .build
-        .dev_url
-        .clone()
-        .filter(|_| tauri::is_dev());
-    let dev_server_for_new = dev_server.clone();
-    let window = WebviewWindowBuilder::from_config(app, config)?
-        .on_navigation(move |url| {
-            let target = links::link_target(url, dev_server.as_ref());
-            if target == LinkTarget::Browser {
-                links::open_in_browser(url);
-            }
-            target == LinkTarget::Stay
-        })
-        // window.open 和 target="_blank" 走这里。外壳不开新窗口
-        .on_new_window(move |url, _| {
-            if links::link_target(&url, dev_server_for_new.as_ref()) == LinkTarget::Browser {
-                links::open_in_browser(&url);
-            }
-            NewWindowResponse::Deny
-        })
-        .build()?;
+    let window = build_window(app, &config_of(app, MAIN))?;
 
     let saved = prefs::read_prefs(app).ok().and_then(|prefs| prefs.window);
     if let Some(saved) = saved {
@@ -75,6 +47,52 @@ pub fn open_main_window(app: &AppHandle, hidden: bool) -> tauri::Result<()> {
         show_main_window(app);
     }
     Ok(())
+}
+
+/// 建热键小条：和主窗口是同一份网页，开在另一页上，一直藏着。
+pub fn build_bar(app: &AppHandle, label: &str, path: &str, title: &str) -> tauri::Result<()> {
+    let mut config = config_of(app, label);
+    config.url = WebviewUrl::App(path.trim_start_matches('/').into());
+    config.title = title.into();
+    build_window(app, &config)?;
+    Ok(())
+}
+
+fn config_of(app: &AppHandle, label: &str) -> WindowConfig {
+    app.config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == label)
+        .expect("tauri.conf.json 里要有这个窗口")
+        .clone()
+}
+
+/// 窗口不让配置文件自动建（create: false），因为拦外链只能在创建时挂上。
+fn build_window(app: &AppHandle, config: &WindowConfig) -> tauri::Result<WebviewWindow> {
+    let dev_server = app
+        .config()
+        .build
+        .dev_url
+        .clone()
+        .filter(|_| tauri::is_dev());
+    let dev_server_for_new = dev_server.clone();
+    WebviewWindowBuilder::from_config(app, config)?
+        .on_navigation(move |url| {
+            let target = links::link_target(url, dev_server.as_ref());
+            if target == LinkTarget::Browser {
+                links::open_in_browser(url);
+            }
+            target == LinkTarget::Stay
+        })
+        // window.open 和 target="_blank" 走这里。外壳不开新窗口
+        .on_new_window(move |url, _| {
+            if links::link_target(&url, dev_server_for_new.as_ref()) == LinkTarget::Browser {
+                links::open_in_browser(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .build()
 }
 
 pub fn show_main_window(app: &AppHandle) {

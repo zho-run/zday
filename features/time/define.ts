@@ -160,6 +160,22 @@ export function nextPunch({
   return startAt < endAt ? { startAt, endAt } : null;
 }
 
+/** 「昨天 23:40 到现在，1 小时 35 分」：现在点一下会记哪段。打点块和热键小条说同一句话。 */
+export function describeNextPunch(
+  latest: Pick<TimeEntry, "endAt"> | null,
+  now: Date,
+  timeZone: string,
+): string {
+  const today = dayOf(now, timeZone);
+  const clockFrom = (time: EditTime) =>
+    `${dayOf(time, timeZone) < today ? "昨天 " : ""}${clockOf(time, timeZone)}`;
+  const next = nextPunch({ latest, now, timeZone });
+  if (next) {
+    return `${clockFrom(next.startAt)} 到现在，${formatDuration(minutesBetween(next.startAt, next.endAt))}`;
+  }
+  return `${latest ? `记到 ${clockFrom(latest.endAt)} 了` : "刚记过"}，过一分钟再记`;
+}
+
 /** 从一段里挖掉 winner 占的部分：剩零、一或两段。 */
 function cutOut(piece: TimeEntry, winner: TimeEntry): TimeEntry[] {
   if (!overlaps(piece, periodOf(winner))) return [piece];

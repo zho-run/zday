@@ -1,36 +1,24 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { clockOf, dayOf } from "#core/day.ts";
-import type { EditTime } from "#core/edit-time.ts";
+import { dayOf } from "#core/day.ts";
 import { useNow, useTimeZone } from "#foundation/client/clock.ts";
 import { type FirstSync, useFirstSync } from "#foundation/client/first-sync.ts";
-import { useLocalDb, useRows } from "#foundation/client/rows.ts";
-import {
-  buttonCountPeriod,
-  categoryTable,
-  formatDuration,
-  labelOf,
-  latestEnding,
-  minutesBetween,
-  nextPunch,
-  orderForButtons,
-  timeEntryTable,
-} from "../define.ts";
+import { useLocalDb } from "#foundation/client/rows.ts";
+import { describeNextPunch, formatDuration, labelOf, minutesBetween } from "../define.ts";
 import { CategoryButtons, ColorDot, colorOf } from "./CategoryChoice.tsx";
 import {
   type EntryChange,
   mergeChanges,
   punchTo,
-  RECENT_COUNT,
   saveEntry,
   splitAt,
   UNDO_REFUSED,
   undoChange,
 } from "./change-entries.ts";
 import { SplitForm } from "./SplitForm.tsx";
+import { BUTTON_COUNT, usePunchChoices } from "./use-punch-choices.ts";
 import "./time.css";
 
-const BUTTON_COUNT = 8;
 /** 超过这么长的一段，多半中间换过事，先问要不要切开。 */
 const LONG_MINUTES = 240;
 
@@ -44,22 +32,13 @@ export function PunchBlock() {
   const db = useLocalDb();
   const now = useNow();
   const timeZone = useTimeZone();
-  const today = dayOf(now, timeZone);
-  const period = buttonCountPeriod(today, timeZone);
-  const categories = useRows(categoryTable);
-  const recent = useRows(timeEntryTable, { limit: RECENT_COUNT });
-  const counted = useRows(timeEntryTable, { from: period.start, to: period.end });
+  const choices = usePunchChoices(dayOf(now, timeZone), timeZone);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [panel, setPanel] = useState<"more" | "split" | "category" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const firstSync = useFirstSync();
-  if (!categories || !recent || !counted || !firstSync) return null;
-
-  const ordered = orderForButtons(categories, counted, period);
-  const latest = latestEnding(recent);
-  const next = nextPunch({ latest, now, timeZone });
-  const clockFrom = (time: EditTime) =>
-    `${dayOf(time, timeZone) < today ? "昨天 " : ""}${clockOf(time, timeZone)}`;
+  if (!choices || !firstSync) return null;
+  const { categories, ordered, recent, latest } = choices;
 
   const run = async (act: () => Promise<void>, failure: string) => {
     setNotice(null);
@@ -76,7 +55,7 @@ export function PunchBlock() {
     const pressedAt = new Date();
     setPanel(null);
     void run(async () => {
-      const done = await punchTo(db, categoryId, pressedAt, timeZone);
+      const done = await punchTo(db, categoryId, pressedAt, timeZone, "punch");
       if (done) setReceipt({ ids: [done.id], change: done.change });
       else setNotice("刚记过");
     }, "没记上，再点一次");
@@ -102,11 +81,7 @@ export function PunchBlock() {
   return (
     <section className="ds-card time-block" aria-label="打点">
       <h2 className="ds-text-h2">打点</h2>
-      <p className="time-next">
-        {next
-          ? `${clockFrom(next.startAt)} 到现在，${formatDuration(minutesBetween(next.startAt, next.endAt))}`
-          : `${latest ? `记到 ${clockFrom(latest.endAt)} 了` : "刚记过"}，过一分钟再记`}
-      </p>
+      <p className="time-next">{describeNextPunch(latest, now, timeZone)}</p>
       <CategoryButtons
         shown={ordered.slice(0, BUTTON_COUNT)}
         categories={categories}

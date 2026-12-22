@@ -12,8 +12,8 @@ const { updater } = config.plugins;
 test("应用编号和页面来源不变：变了等于换了个程序，本机记录找不到、服务器也不认", () => {
   expect(config.identifier).toBe("app.zday");
   expect(config.productName).toBe("zday");
-  // 打开它会把来源从 http://tauri.localhost 换成 https
-  expect(config.app.windows.map((window) => window.useHttpsScheme ?? false)).toEqual([false]);
+  // 打开它会把来源从 http://tauri.localhost 换成 https。哪个窗口开了，它看到的就是另一个本机库
+  expect(config.app.windows.filter((window) => window.useHttpsScheme)).toEqual([]);
 });
 
 test("装进去的是网页这一次打包的结果，不是空壳或旧页面", () => {
@@ -41,6 +41,13 @@ test("安全策略不能挡住用户填的服务器和页面里的内联脚本",
 test("开机自启时窗口是藏着的，建窗口不能抢走别的程序的键盘", () => {
   // 默认是抢的。要显示时代码里另外叫 set_focus
   expect(config.app.windows.find(({ label }) => label === "main").focus).toBe(false);
+});
+
+test("热键小条是个浮在上面的小条：没有边框、不进任务栏、启动时不露面", () => {
+  const bar = config.app.windows.find(({ label }) => label === "hotkey");
+  expect(bar).toMatchObject({ decorations: false, alwaysOnTop: true, skipTaskbar: true, visible: false });
+  // 配置文件自动建的话，没有功能要弹它时也会多出一个窗口，外链拦截也挂不上
+  expect(bar.create).toBe(false);
 });
 
 test("能用外壳能力的窗口和实际的窗口一一对应，不然新窗口什么都叫不动", () => {

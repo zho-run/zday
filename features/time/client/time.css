@@ -306,3 +306,23 @@
   width: 100%;
   height: var(--space-2);
 }
+
+/* 热键小条：整个窗口就是它 */
+.time-quick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+}
+
+.time-quick p {
+  margin: 0;
+}
+
+.time-key {
+  color: var(--color-ink-3);
+  font-size: var(--text-size-caption);
+}
