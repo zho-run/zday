@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { pullRequestSchema, pushRequestSchema } from "#core/sync-protocol.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { listRows, removeRow, saveRow } from "#foundation/client/rows.ts";
-import { type SyncRequest, syncOnce } from "#foundation/client/sync/sync-once.ts";
+import { mergeWithServer, type SyncRequest, syncOnce } from "#foundation/client/sync/sync-once.ts";
 import { openDatabase } from "#foundation/server/database.ts";
 import { createRowStore } from "#foundation/server/row-store.ts";
 import { saveEntry, undoChange } from "./client/change-entries.ts";
@@ -20,13 +20,18 @@ let openedCount = 0;
 function createDevices() {
   let clock = Date.parse("2026-12-22T08:00:00.000Z");
   const tick = () => new Date(++clock);
-  const store = createRowStore(openDatabase(":memory:"), timeDefine.tables, [timeServer]);
+  const serverDb = openDatabase(":memory:");
+  const store = createRowStore(serverDb, timeDefine.tables, [timeServer]);
+  let beforeReply: (() => Promise<unknown>) | null = null;
   const request: SyncRequest = async (path, body) => {
     const sent = JSON.parse(JSON.stringify(body));
     const reply =
       path === "/api/sync/push"
         ? store.push(pushRequestSchema.parse(sent), tick())
         : store.pull(pullRequestSchema.parse(sent).since, pullRequestSchema.parse(sent).limit, tick());
+    const act = beforeReply;
+    beforeReply = null;
+    await act?.();
     return JSON.parse(JSON.stringify(reply));
   };
   const device = () => {
@@ -61,6 +66,17 @@ function createDevices() {
     a: device(),
     b: device(),
     serverRows: () => store.list(timeEntryTable),
+    /** 服务器处理完、回执还没到时，设备上又发生的事。 */
+    beforeNextReply: (act: () => Promise<unknown>) => {
+      beforeReply = act;
+    },
+    /** 不经整理直接落库，像导入那样。 */
+    importRow: (id: string, from: number, to: number) =>
+      createRowStore(serverDb, timeDefine.tables, [{ ...timeServer, tidy: {} }]).save(
+        timeEntryTable,
+        { id, categoryId: id, startAt: hour(from), endAt: hour(to), note: null, via: "import" },
+        tick(),
+      ),
   };
 }
 
@@ -149,6 +165,103 @@ test("挪走一段、原处补一段，中间隔着几百条别的：不会因�
   await devices.a.note("z", "补一句");
   expect(await settle(devices)).toEqual(["新[4,6)", "旧[20,22)"]);
 }, 30_000);
+
+test.each([
+  ["首尾相接", [4, 6], [6, 7]],
+  ["后记的压住先记的尾巴", [4, 6], [5, 7]],
+  ["先记后面再记前面", [6, 7], [4, 6]],
+  ["隔开", [2, 3], [6, 7]],
+])("断网在长记录中间连记两段（%s）：联网后跟断网时看到的一样，剩下的半截不丢", async (_, one, two) => {
+  const devices = createDevices();
+  await devices.a.save(0, 10, "长", "x");
+  await devices.a.sync();
+  await devices.a.save(one[0] as number, one[1] as number, "一", "m1");
+  await devices.a.save(two[0] as number, two[1] as number, "二", "m2");
+  const seen = shape(await devices.a.list());
+  expect(await settle(devices)).toEqual(seen);
+});
+
+test.each<[string, (a: Devices["a"], tail: string) => Promise<unknown>]>([
+  ["挪走并改了分类", (a, tail) => a.save(20, 22, "别的", tail)],
+  ["缩短", (a, tail) => a.save(5, 7, "长", tail)],
+  ["删掉", (a, tail) => a.remove(tail)],
+  ["插进来的又挪走", (a) => a.save(30, 31, "短", "m")],
+])("断网插记一段、再把切出来的后半段%s，最后补备注：联网后一样不少，也不长回去", async (_, act) => {
+  const devices = createDevices();
+  const { a } = devices;
+  await a.save(0, 10, "长", "x");
+  await a.sync();
+  await a.save(4, 5, "短", "m");
+  const tail = (await a.list()).find(({ startAt }) => startAt === hour(5))?.id as string;
+  await act(a, tail);
+  await a.note("m", "补一句");
+  const seen = shape(await a.list());
+  expect(await settle(devices)).toEqual(seen);
+});
+
+test("只有一台设备在记：怎么记、什么时候联网，传完都跟传之前一模一样", async () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const devices = createDevices();
+    const { a } = devices;
+    const random = randomFrom(seed * 7919);
+    for (let step = 0; step < 30; step += 1) {
+      const known = byId(await a.list());
+      const picked = known[random(Math.max(known.length, 1))];
+      const from = random(24);
+      const act = random(8);
+      if (picked && act <= 1) await a.save(from, from + 1 + random(8), picked.categoryId, picked.id);
+      else if (picked && act === 2) await a.note(picked.id, `第${step}次`);
+      else if (picked && act === 3) await a.remove(picked.id);
+      else if (act >= 6) {
+        const seen = byId(await a.list());
+        await a.sync();
+        expect(byId(await a.list()), `种子 ${seed} 第 ${step} 步`).toEqual(seen);
+        expect(byId(devices.serverRows()), `种子 ${seed} 第 ${step} 步`).toEqual(seen);
+      } else await a.save(from, from + 1 + random(8), `第${step}次`);
+    }
+  }
+}, 60_000);
+
+test("上传途中在刚传的那段里插记一段、又挪走：裁短了的样子还要再传，不能照迟到的回执算传过了", async () => {
+  const devices = createDevices();
+  const { a } = devices;
+  await a.save(0, 10, "长", "x");
+  devices.beforeNextReply(async () => {
+    await a.save(4, 5, "短", "m");
+    await a.save(20, 21, "短", "m");
+  });
+  expect(await settle(devices)).toEqual(["长[0,4)", "长[5,10)", "短[20,21)"]);
+});
+
+test("断网在长记录里插了两段又删掉一段：联网后删掉的地方还空着", async () => {
+  const devices = createDevices();
+  const { a } = devices;
+  // 编号排最后：切出来的几段先传，这一条还没轮到
+  await a.save(0, 10, "长", "z");
+  await a.sync();
+  await a.save(2, 3, "一");
+  await a.save(6, 7, "二", "m");
+  await a.remove("m");
+  expect(await settle(devices)).toEqual(["长[0,2)", "一[2,3)", "长[3,6)", "长[7,10)"]);
+});
+
+test("导入的旧记录本来就叠着：设备把同样的内容整个重传一遍，不会借机裁掉它们", async () => {
+  const devices = createDevices();
+  devices.importRow("睡觉", 0, 8);
+  devices.importRow("看书", 1, 2);
+  await devices.a.sync();
+  await mergeWithServer(devices.a.db);
+  expect(await settle(devices)).toEqual(["睡觉[0,8)", "看书[1,2)"]);
+});
+
+test("改完以后同一条又改了别的：旧的撤销不撤，不会把后改的悄悄冲掉", async () => {
+  const { a } = createDevices();
+  await a.save(0, 10, "甲", "x");
+  const change = await saveEntry(a.db, { id: "x", note: "备注" });
+  await saveEntry(a.db, { id: "x", categoryId: "乙" });
+  expect(await undoChange(a.db, change)).toBe(false);
+  expect(await a.list()).toMatchObject([{ categoryId: "乙", note: "备注" }]);
+});
 
 test("改短以后又在空出来的地方记了别的：旧的撤销不撤，不会把后记的盖掉", async () => {
   const { a } = createDevices();

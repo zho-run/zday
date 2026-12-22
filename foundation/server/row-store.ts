@@ -13,7 +13,7 @@ import type {
 } from "#core/sync-protocol.ts";
 import { pickRange, type RowRange, type SyncRow, type SyncTable } from "#core/sync-table.ts";
 import { type Database, migrate } from "./database.ts";
-import type { FeatureServer, ServerTidy, ServerTidyContext } from "./feature-server.ts";
+import type { FeatureServer, SameEditMerge, ServerTidy, ServerTidyContext } from "./feature-server.ts";
 import { FOUNDATION_STEPS, openLedger } from "./ledger.ts";
 import { openTableAccess, type TableAccess } from "./table-access.ts";
 
@@ -64,6 +64,10 @@ export function createRowStore(
 
   const tidyByTable = new Map<string, ServerTidy>(features.flatMap(({ tidy }) => Object.entries(tidy ?? {})));
 
+  const mergeByTable = new Map<string, SameEditMerge>(
+    features.flatMap(({ mergeSameEdit }) => Object.entries(mergeSameEdit ?? {})),
+  );
+
   const selectDeleted = db
     .prepare("SELECT edited_at FROM deleted_rows WHERE table_name = ? AND row_id = ?")
     .pluck();
@@ -103,6 +107,29 @@ export function createRowStore(
   const pickWritable = (table: SyncTable, fields: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(fields).filter(([field]) => writableFields(table).includes(field)));
 
+  /**
+   * 设备整理过的样子，编辑时刻跟库里的一样。收下它，而不是等把它挤短的那行来了再推一遍：
+   * 推的次序跟设备上的不同，切出来的就不同，设备上还在的那段会被删掉或长回去。
+   */
+  const mergeWithCurrent = (
+    access: TableAccess,
+    fields: Record<string, unknown>,
+    editedAt: EditTime,
+    before: ServerRow | null,
+  ): SyncRow | null => {
+    const merge = mergeByTable.get(access.table.name);
+    if (!merge || !before?.row || before.editedAt !== editedAt) return null;
+    const { id, createdAt, updatedAt } = before.row;
+    const parsed = access.table.schema.safeParse({
+      ...before.row,
+      ...pickWritable(access.table, fields),
+      id,
+      createdAt,
+      updatedAt,
+    });
+    return parsed.success ? merge(before.row as unknown as SyncRow, parsed.data) : null;
+  };
+
   const upsertRow = (
     access: TableAccess,
     change: PushChange & { action: "upsert" },
@@ -113,6 +140,13 @@ export function createRowStore(
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, id);
     if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
+      const merged = mergeWithCurrent(access, fields, editedAt, before);
+      if (merged) {
+        keepOldVersion(table, id, before?.row, "trimmed", now);
+        access.write(merged);
+        ledger.record(table, id);
+        return { table, id, result: "applied" };
+      }
       const resent =
         editedAt === before?.editedAt && isSameContent(writableFields(access.table), fields, before.row);
       if (!resent) keepOldVersion(table, id, fields, "late", now);
@@ -187,7 +221,9 @@ export function createRowStore(
     const { table, id } = change;
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, id);
-    if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
+    // 设备整理掉的：删除的时刻就是那一行原来的编辑时刻
+    const isTidiedAway = mergeByTable.has(table) && !!before?.row && before.editedAt === editedAt;
+    if (!isTidiedAway && !isLaterEdit(editedAt, before?.editedAt ?? null)) {
       return { table, id, result: "superseded" };
     }
     if (before?.row) keepOldVersion(table, id, before.row, "deleted", now);
@@ -208,14 +244,16 @@ export function createRowStore(
     },
   );
 
-  /** 比库里的新，轮到它时会真的换掉库里的样子。 */
+  /** 轮到它时会真的换掉库里的样子。 */
   const willLand = (change: PushChange, now: EditTime): boolean => {
     const access = accessByTable.get(change.table);
     if (!access) return false;
-    return isLaterEdit(
-      clampEditTime(change.editedAt, now),
-      readServerRow(access, change.id)?.editedAt ?? null,
-    );
+    const editedAt = clampEditTime(change.editedAt, now);
+    const before = readServerRow(access, change.id);
+    if (isLaterEdit(editedAt, before?.editedAt ?? null)) return true;
+    return change.action === "delete"
+      ? mergeByTable.has(change.table) && !!before?.row && before.editedAt === editedAt
+      : mergeWithCurrent(access, change.fields, editedAt, before) !== null;
   };
 
   /** 等着的时候别的行没跟它让位，它自己又没被收下，就照它在库里的样子补让一次。 */

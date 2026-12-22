@@ -213,6 +213,22 @@ export function yieldTo(
   return { puts, removes };
 }
 
+/**
+ * 同一次编辑的两个样子，各自被别的记录裁过：两边都还剩着的那部分。
+ * 裁只会变短，所以短的那份知道得更多。不是裁出来的差别、没有共同部分、或 current 已经是了，返回 null。
+ */
+export function sharedPart(current: TimeEntry, incoming: TimeEntry): TimeEntry | null {
+  const isSameEdit =
+    current.categoryId === incoming.categoryId &&
+    current.note === incoming.note &&
+    current.via === incoming.via;
+  const startAt = latestTime(current.startAt, incoming.startAt);
+  const endAt = earliestTime(current.endAt, incoming.endAt);
+  if (!isSameEdit || startAt >= endAt) return null;
+  if (startAt === current.startAt && endAt === current.endAt) return null;
+  return { ...current, startAt, endAt };
+}
+
 /** 在 at 处切成两段；不在中间就是 null。后一段的编号由调用的人给。 */
 export function splitEntry(entry: TimeEntry, at: EditTime) {
   if (at <= entry.startAt || at >= entry.endAt) return null;

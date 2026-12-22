@@ -74,7 +74,10 @@ export function EntriesBlock({ day }: { day: Day }) {
   const [done, setDone] = useState<Done | null>(null);
   const [shownDay, setShownDay] = useState(day);
   // 框开着时先不换天：跨过半夜一换，打到一半的字就没了
-  if (!opened && shownDay !== day) setShownDay(day);
+  if (!opened && shownDay !== day) {
+    setShownDay(day);
+    setDone(null);
+  }
   return (
     <DayEntries
       key={shownDay}

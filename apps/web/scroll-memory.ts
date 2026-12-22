@@ -43,6 +43,8 @@ export function useScrollMemory(page: RefObject<HTMLElement | null>): () => void
     shownPath.current = pathname;
     const saved = navigationType === "POP" ? positions.current.get(key) : undefined;
     if (saved) return keepApplying(page.current, () => write(page.current, saved));
+    // 先回到顶上：锚点那一处可能还没读出来，也可能根本没有
+    if (isNewPath) write(page.current, TOP);
     const anchor = hash.slice(1);
     if (anchor) {
       return keepApplying(page.current, () =>
@@ -50,8 +52,7 @@ export function useScrollMemory(page: RefObject<HTMLElement | null>): () => void
       );
     }
     // 只换了地址里的搜索词之类：位置不动，记到新的这条名下
-    if (isNewPath) write(page.current, TOP);
-    else positions.current.set(key, read(page.current));
+    if (!isNewPath) positions.current.set(key, read(page.current));
   }, [key, pathname, hash, navigationType, page]);
 
   return () => write(page.current, TOP);

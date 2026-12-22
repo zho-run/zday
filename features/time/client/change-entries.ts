@@ -23,6 +23,8 @@ export interface EntryChange {
   before: TimeEntry[];
   /** 这次多出来的行，含裁开后多出的后一段。 */
   addedIds: string[];
+  /** 动过的行改完后的样子（删掉的不在里面）。撤销前靠它认出后来又改过。 */
+  after: TimeEntry[];
 }
 
 const coverAll = (periods: readonly Period[]): Period => ({
@@ -59,20 +61,32 @@ function recordChange(
       );
     });
     const had = new Set(before.map((entry) => entry.id));
+    const touchedIds = new Set(changed.map((entry) => entry.id));
     return {
       before: [...changed.filter((entry) => entry.id === id), ...changed.filter((entry) => entry.id !== id)],
       addedIds: [...after.keys()].filter((addedId) => !had.has(addedId)),
+      after: [...after.values()].filter((entry) => !had.has(entry.id) || touchedIds.has(entry.id)),
     };
   });
 }
 
 /**
  * 撤销：先删多出来的，再把原样写回去。写回算一次新的编辑，别的设备跟着撤。
- * 那段时间后来又记了别的，就不撤、返回 false：写回去会把后记的盖掉。
+ * 这几条后来又改过，或那段时间又记了别的，就不撤、返回 false：写回去会把后来的盖掉。
  */
-export function undoChange(db: LocalDb, { before, addedIds }: EntryChange): Promise<boolean> {
+export function undoChange(db: LocalDb, { before, addedIds, after }: EntryChange): Promise<boolean> {
   return changeTogether(db, async () => {
     const own = new Set([...addedIds, ...before.map(({ id }) => id)]);
+    for (const id of own) {
+      const current = (await db.rows.get([timeEntryTable.name, id]))?.row as TimeEntry | undefined;
+      if (
+        !isSameEntry(
+          current,
+          after.find((entry) => entry.id === id),
+        )
+      )
+        return false;
+    }
     for (const entry of before) {
       const nowThere = await listEntriesBetween(createRowReader(db), periodOf(entry));
       if (nowThere.some(({ id }) => !own.has(id))) return false;
@@ -85,7 +99,14 @@ export function undoChange(db: LocalDb, { before, addedIds }: EntryChange): Prom
   });
 }
 
-export const UNDO_REFUSED = "这段时间后来又记了别的，撤销会盖掉它，所以没撤";
+// 不比编辑时刻：上传时服务器可能把它截早了
+const isSameEntry = (one: TimeEntry | undefined, other: TimeEntry | undefined): boolean =>
+  one?.startAt === other?.startAt &&
+  one?.endAt === other?.endAt &&
+  one?.categoryId === other?.categoryId &&
+  one?.note === other?.note;
+
+export const UNDO_REFUSED = "这段时间后来又改过，撤销会盖掉后来的，所以没撤";
 
 /** 同一条提示里接着做的改动并进来，撤销时一起退回最开始。 */
 export function mergeChanges(first: EntryChange, next: EntryChange): EntryChange {
@@ -93,6 +114,10 @@ export function mergeChanges(first: EntryChange, next: EntryChange): EntryChange
   return {
     before: [...first.before, ...next.before.filter(({ id }) => !known.has(id))],
     addedIds: [...new Set([...first.addedIds, ...next.addedIds])],
+    after: [
+      ...first.after.filter(({ id }) => ![...next.before, ...next.after].some((entry) => entry.id === id)),
+      ...next.after,
+    ],
   };
 }
 

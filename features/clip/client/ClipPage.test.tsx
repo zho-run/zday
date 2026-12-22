@@ -111,6 +111,9 @@ test("没存进去，这时又打了几个字：两段都在", async () => {
   fireEvent.change(input(), { target: { value: "正在打的" } });
   await screen.findByRole("alert");
   expect(input().value).toBe("前一条\n正在打的");
+  cleanup();
+  open();
+  expect(input().value).toBe("前一条\n正在打的");
 });
 
 test("先显示 100 条；更早的也搜得到", async () => {

@@ -1,5 +1,5 @@
 import type { FeatureServer } from "#foundation/server/feature-server.ts";
-import { type TimeEntry, yieldTo } from "../define.ts";
+import { sharedPart, type TimeEntry, yieldTo } from "../define.ts";
 
 export const timeServer: FeatureServer = {
   id: "time",
@@ -29,6 +29,9 @@ export const timeServer: FeatureServer = {
     CREATE INDEX time_entries_by_start ON time_entries (start_at);
     CREATE INDEX time_entries_by_end ON time_entries (end_at);`,
   ],
+  mergeSameEdit: {
+    time_entries: (current, incoming) => sharedPart(current as TimeEntry, incoming as TimeEntry),
+  },
   tidy: {
     time_entries: (context, row) => {
       const incoming = row as TimeEntry;

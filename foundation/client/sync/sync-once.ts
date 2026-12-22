@@ -218,9 +218,8 @@ function settlePush(
   return db.transaction("rw", db.rows, db.outbox, db.state, async () => {
     // 分不清是服务器换了库，还是旧服务器的回执来晚了。照旧回执删掉待传，新库就永远收不到这几条
     if (!(await isSameLedger(db, response, highestBefore))) return "otherLedger";
-    const sentAt = new Map(batch.map(({ table, id, editedAt }) => [JSON.stringify([table, id]), editedAt]));
-    for (const outcome of response.outcomes) {
-      await settleOutcome(db, outcome, sentAt.get(JSON.stringify([outcome.table, outcome.id])));
+    for (const [index, outcome] of response.outcomes.entries()) {
+      await settleOutcome(db, outcome, batch[index] as PushChange);
     }
     // 编号只为「没收到回执」留着。收到了还沿用，服务器升级后也会一直拿到升级前的旧回执
     await db.state.delete("lastPush");
@@ -238,11 +237,12 @@ function settlePush(
   });
 }
 
-async function settleOutcome(db: LocalDb, outcome: PushOutcome, sentAt: EditTime | undefined): Promise<void> {
+async function settleOutcome(db: LocalDb, outcome: PushOutcome, sent: PushChange): Promise<void> {
   const key: [string, string] = [outcome.table, outcome.id];
   const waiting = await db.outbox.get(key);
-  // 上传途中又改了：回执说的是旧内容，新内容还等着传，都不动
-  if (!waiting || waiting.editedAt !== sentAt) return;
+  // 上传途中又改了：回执说的是旧内容，新内容还等着传，都不动。
+  // 要比内容，不能只比编辑时刻：被别的行挤短的，时刻不变
+  if (!waiting || JSON.stringify(await toChange(db, waiting)) !== JSON.stringify(sent)) return;
   if (outcome.result === "rejected") {
     if (outcome.reason !== "unknown_table") await db.outbox.put({ ...waiting, blocked: true });
     return;

@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
-import { MemoryRouter, useLocation, useNavigate } from "react-router";
+import { Link, MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FeatureDefine } from "#core/feature-define.ts";
 import { hiddenPartsSetting, keptPartsSetting, timeZoneSetting } from "#core/settings.ts";
@@ -461,6 +461,22 @@ test("换页回到顶上，返回时回到原来的位置；再点一次当前�
   expect(page.scrollTop).toBe(500);
   scrollTo(page, 100);
   fireEvent.click(tab("今天"));
+  expect(page.scrollTop).toBe(0);
+});
+
+const Beta = () => <p>乙的内容</p>;
+const Hit = () => <Link to="/beta#nothing">结果</Link>;
+
+test("带锚点换页、那一处却不存在：也回到顶上，不停在上一页的高度", async () => {
+  open("/alpha", [
+    { id: "alpha", pages: [{ path: "/alpha", title: "甲页", inNav: true, Component: Hit }] },
+    { id: "beta", pages: [{ path: "/beta", title: "乙页", inNav: true, Component: Beta }] },
+  ]);
+  const link = await screen.findByRole("link", { name: "结果" });
+  const page = scrollable();
+  scrollTo(page, 640);
+  fireEvent.click(link);
+  await screen.findByText("乙的内容");
   expect(page.scrollTop).toBe(0);
 });
 

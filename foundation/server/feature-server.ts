@@ -17,6 +17,12 @@ export interface ServerTidyContext {
 }
 export type ServerTidy = (context: ServerTidyContext, incoming: SyncRow) => void;
 
+/**
+ * 整理不改编辑时刻，所以同一次编辑会有两个样子：库里的，和设备上被整理过的。
+ * 返回两边都认的样子；跟库里的一样、或对不上，返回 null（留着库里的）。
+ */
+export type SameEditMerge = (current: SyncRow, incoming: SyncRow) => SyncRow | null;
+
 /** 别处递过来、要存成一条的文字。 */
 export interface DeliveredText {
   /** 同一个编号只收一次，重复递、删掉以后再递都不会再出现。 */
@@ -59,6 +65,8 @@ export interface FeatureServer {
   migrations: readonly string[];
   /** 哪张表落库后要整理。 */
   tidy?: Readonly<Record<string, ServerTidy>>;
+  /** 设备自己也会整理的表：它整理完的样子传上来时怎么收。整理掉的行（删除，时刻没变）总是照收。 */
+  mergeSameEdit?: Readonly<Record<string, SameEditMerge>>;
   /** 给外部程序用的接口，挂在 `/api/<功能编号>` 下，外部程序的令牌也能进。 */
   routes?(context: FeatureServerContext): Hono;
   jobs?: readonly ServerJob[];

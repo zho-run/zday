@@ -415,6 +415,25 @@ test("开着框的那条在别处被删了：过了半夜照样换到新的一�
   await waitFor(() => expect(screen.queryByText(/这里还是/)).toBeNull());
 });
 
+test("过了半夜换到新的一天：昨天那条「已删除」的提示不跟过来", async () => {
+  await addCategory("甲");
+  await addEntry("有", "08:00", "09:00");
+  const view = (day: string) => (
+    <LocalDbContext value={db}>
+      <MemoryRouter>
+        <EntriesBlock day={day} />
+      </MemoryRouter>
+    </LocalDbContext>
+  );
+  const { rerender } = render(view("2026-12-23"));
+  await click(/08:00–09:00/);
+  await click("删除");
+  await screen.findByText("已删除");
+  rerender(view("2026-12-24"));
+  await screen.findByText("这天还没有记录。");
+  expect(screen.queryByText("已删除")).toBeNull();
+});
+
 test("编辑时写出多长；跨到第二天又超过 12 小时的，醒目地问一句", async () => {
   await addCategory("甲");
   open(<EntriesBlock day="2026-12-21" />);
