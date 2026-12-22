@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     include: [
-      "{core,foundation,features,registry,apps/web,apps/server}/**/*.test.{ts,tsx}",
+      "{core,foundation,features,registry,apps/shared,apps/web,apps/server}/**/*.test.{ts,tsx}",
       "scripts/**/*.test.mjs",
     ],
     environment: "node",

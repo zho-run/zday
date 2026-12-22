@@ -11,6 +11,7 @@
     "features/*/server",
     "registry/define.ts",
     "registry/server.ts",
+    "apps/shared",
     "apps/server"
   ],
   "exclude": ["**/*.test.ts", "**/*.test.tsx"]

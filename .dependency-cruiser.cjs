@@ -57,6 +57,12 @@ module.exports = {
       to: { path: "^(foundation|features/[^/]+/(client|server))/" },
     },
     {
+      name: "两端共用的外壳代码不引两端代码",
+      severity: "error",
+      from: { path: "^apps/shared/" },
+      to: { path: "^(foundation|features|registry|apps/(web|server))/" },
+    },
+    {
       name: "测试工具只给测试用",
       severity: "error",
       from: {
