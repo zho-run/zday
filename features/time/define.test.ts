@@ -169,3 +169,22 @@ test("统计含今天且只算到现在，上一期截到同样长", () => {
     previous: { start: at("09", "00:00"), end: at("15", "09:30") },
   });
 });
+
+test("月报里每天记几回：10 分钟内连着记的算一回，没记的日子不拉低平均，导入的不算", async () => {
+  const made = (day: string, clock: string, via: TimeEntry["via"] = "punch") =>
+    ({ id: `${day}${clock}`, createdAt: at(day, clock), via }) as TimeEntry;
+  const rows = [
+    // 21 日：连着补四条算一回，晚上再一回
+    ...["09:00", "09:08", "09:16", "09:24"].map((clock) => made("21", clock, "manual")),
+    made("21", "20:00"),
+    // 25 日：正好隔 10 分钟还算同一回，隔 11 分钟是另一回
+    ...["08:00", "08:10", "08:21"].map((clock) => made("25", clock)),
+    made("26", "10:00", "import"),
+    { ...made("21", "12:00"), createdAt: "2026-11-30T15:59:00.000Z" },
+  ];
+  const reader = { list: async <Row extends SyncRow>() => rows as unknown as Row[] };
+  const month = { start: "2026-11-30T16:00:00.000Z", end: "2026-12-31T16:00:00.000Z" };
+  const about = { today: "2027-01-01", month, timeZone: ZONE };
+  const [line] = (await timeDefine.lifecycle.adviseInReport?.(reader, about)) ?? [];
+  expect(line).toContain("平均每天记 2 回");
+});

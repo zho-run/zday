@@ -25,6 +25,7 @@ const SAVED = [
   clip("2026-12-22T02:00:00.000Z", "https://b.example/", {
     linkTitleOf: "https://b.example/",
     source: "agent",
+    sourceLabel: "晨间规划",
   }),
   clip("2026-12-22T16:00:00.000Z", "下一天零点的"),
 ];
@@ -42,11 +43,11 @@ test("整条就是一个网址才算链接，能执行代码的不算", () => {
   expect(linkOf("javascript://a.com/%0aalert(1)")).toBeNull();
 });
 
-test("某一天只列当天存的，从早到晚；链接带上标题，没有标题的就写网址", async () => {
+test("某一天只列当天存的，从早到晚；链接带上标题，别的程序写的标明来源", async () => {
   const context = { ...reader, day: "2026-12-22", timeZone: "Asia/Shanghai", now: new Date() };
   const section = await clipDefine.describeDay?.(context);
   expect(section?.markdown).toBe(
-    "- 00:00 零点整的\n  第二行\n- 09:00 [\\[甲\\] 的主页](https://a.example/)\n- 10:00 https://b.example/",
+    "- 00:00 零点整的\n  第二行\n- 09:00 [\\[甲\\] 的主页](https://a.example/)\n- 10:00 （来自晨间规划）https://b.example/",
   );
   expect(section?.data).toHaveLength(3);
   expect(await clipDefine.describeDay?.({ ...context, day: "2026-12-25" })).toBeNull();

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { addDays, type Day, dayOf, daySchema, daysBetween, weekdayOf } from "#core/day.ts";
 import { type EditTime, editTimeSchema } from "#core/edit-time.ts";
 import type { DayContext, DaySection, FeatureDefine } from "#core/feature-define.ts";
+import { hiddenPartsSetting, readSettingValue, settingTable } from "#core/settings.ts";
 import { type RowReader, type SyncRow, type SyncTable, syncRowShape } from "#core/sync-table.ts";
 
 export const MAX_STEPS = 20;
@@ -278,7 +279,7 @@ export function isStale(routine: Routine, checks: readonly RoutineCheck[], today
   );
 }
 
-async function adviseStopping(reader: RowReader, today: Day): Promise<string[]> {
+async function adviseStopping(reader: RowReader, { today }: { today: Day }): Promise<string[]> {
   const routines = await reader.list(routineTable);
   const checks = await reader.list(routineCheckTable);
   const names = sortRoutines(routines)
@@ -368,11 +369,15 @@ function writeLine({ routine, state, steps }: DayEntry): string {
 
 async function describeRoutineDay(context: DayContext): Promise<DaySection | null> {
   const { day, timeZone, now } = context;
+  // 藏起来就是不用了：只说做过的，不再天天列没做的
+  const { key } = hiddenPartsSetting;
+  const [setting] = await context.list(settingTable, { from: key, to: key });
+  const isHidden = "routine" in readSettingValue(hiddenPartsSetting, setting);
   const entries = entriesOfDay(await context.list(routineTable), await context.list(routineCheckTable), {
     day,
     timeZone,
     today: dayOf(now, timeZone),
-  });
+  }).filter(({ state }) => !isHidden || state !== "missed");
   if (entries.length === 0) return null;
   return {
     data: entries.map(({ routine, state, steps }) => ({

@@ -21,8 +21,11 @@ export interface Countable {
   actions?: readonly string[];
   /** 从数据里数这段时间用了几次。 */
   countUses?(reader: RowReader, period: Period): Promise<number>;
-  /** 出月报时有什么要提醒的，一条一行，原样写进去。 */
-  adviseInReport?(reader: RowReader, today: Day): Promise<string[]>;
+  /** 出月报时有什么要说的，一条一行，原样写进去。从不自动藏的，写在月报开头。 */
+  adviseInReport?(
+    reader: RowReader,
+    about: { today: Day; month: Period; timeZone: string },
+  ): Promise<string[]>;
 }
 
 export interface DayContext extends RowReader {

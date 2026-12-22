@@ -1,4 +1,4 @@
-import { addDays, type Day, daysBetween } from "#core/day.ts";
+import { addDays, type Day, dayBounds, daysBetween } from "#core/day.ts";
 import type { Countable } from "#core/feature-define.ts";
 import { hiddenPartsSetting } from "#core/settings.ts";
 import type { FeatureServerContext } from "#foundation/server/feature-server.ts";
@@ -22,9 +22,22 @@ export async function writeReport(
   const lines = await Promise.all(
     counted.map((countable) => describeCount(context, countable, month, today)),
   );
-  const advice = await Promise.all(
-    context.countables.map(async (countable) => (await countable.adviseInReport?.(context, today)) ?? []),
-  ).then((each) => each.flat());
+  const timeZone = context.timeZone();
+  const about = {
+    today,
+    timeZone,
+    month: {
+      start: dayBounds(`${month}-01`, timeZone).start,
+      end: dayBounds(lastDayOf(month), timeZone).end,
+    },
+  };
+  const adviceFrom = async (countables: readonly Countable[]) =>
+    (
+      await Promise.all(countables.map((countable) => countable.adviseInReport?.(context, about) ?? []))
+    ).flat();
+  const isSteady = ({ hideWhen }: Countable) => hideWhen === "never";
+  head.push(...(await adviceFrom(context.countables.filter(isSteady))));
+  const advice = await adviceFrom(context.countables.filter((countable) => !isSteady(countable)));
   return [
     `zday ${year} 年 ${Number(monthNumber)} 月使用月报`,
     "",

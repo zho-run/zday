@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { hiddenPartsSetting, settingTable } from "#core/settings.ts";
 import { pullRequestSchema, pushRequestSchema } from "#core/sync-protocol.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { createRowReader, listRows, saveRow } from "#foundation/client/rows.ts";
@@ -197,7 +198,11 @@ test("搜步骤名能搜到；点了去算做完的那天，不是点补勾的�
   await checkRoutine(db, routine, { slot: "2026-12-20", doneOn: "2026-12-20" });
   const [hit] = await searchRoutines(createRowReader(db), "第二");
   expect(hit).toMatchObject({ id: routine.id, text: "例行甲（第二步）", at: "2026-12-20T04:00:00.000Z" });
+  expect(hit?.to).toBeUndefined();
   expect(await searchRoutines(createRowReader(db), "例行甲 没有的词")).toEqual([]);
+  // 从没做过的：建立那天的页面上不一定有它，去它自己那页
+  const idle = await addRoutine(db, { title: "没动过的", rhythm: routine.rhythm, steps: [] }, "2026-12-01");
+  expect((await searchRoutines(createRowReader(db), "没动过"))[0]?.to).toBe(`/routine/${idle.id}`);
 });
 
 test("某一天的材料：做完带步数、跳过写明、漏了的空框，停用后的日子不算漏", async () => {
@@ -211,12 +216,21 @@ test("某一天的材料：做完带步数、跳过写明、漏了的空框，�
   await checkRoutine(db, done, slot);
   await checkRoutine(db, skipped, slot, "skipped");
 
-  const section = await routineDefine.describeDay?.({
-    ...createRowReader(db),
-    day: "2026-12-20",
-    timeZone: "Asia/Shanghai",
-    now: new Date(),
-  });
+  const describe = () =>
+    routineDefine.describeDay?.({
+      ...createRowReader(db),
+      day: "2026-12-20",
+      timeZone: "Asia/Shanghai",
+      now: new Date(),
+    });
+  const section = await describe();
   expect(section?.markdown).toBe("- [x] 例行甲（1/2 步）\n- [ ] 例行乙（跳过）\n- [ ] 例行丙");
   expect(section?.data).toMatchObject([{ state: "done" }, { state: "skipped" }, { state: "missed" }]);
+
+  // 藏起来就是不用了：不能天天往材料里塞没做的
+  await saveRow(db, settingTable, {
+    id: hiddenPartsSetting.key,
+    value: { routine: { hiddenOn: "2026-12-19", by: "report" } },
+  });
+  expect((await describe())?.markdown).toBe("- [x] 例行甲（1/2 步）\n- [ ] 例行乙（跳过）");
 });

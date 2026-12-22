@@ -25,6 +25,8 @@ export async function searchRoutines(reader: RowReader, query: string): Promise<
       id: routine.id,
       text: matchedSteps.length > 0 ? `${routine.title}（${matchedSteps.join("、")}）` : routine.title,
       // 补勾的那天和点的时刻不是一天，所以按算哪天做的给时刻
+      // 从没做过的，哪一天的页面上都不一定有它
+      ...(lastDone === undefined && { to: `/routine/${routine.id}` }),
       at: momentAt(lastDone ?? dayOf(routine.createdAt, timeZone), "12:00", timeZone),
     };
   });

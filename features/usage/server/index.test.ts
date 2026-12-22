@@ -215,13 +215,23 @@ test("月报正文：本月和上月按当地月份数，快到线才提醒，�
   expect((await run())?.text).toBe(first?.text);
 });
 
-test("功能自己要提醒的话写进月报", async () => {
+test("功能自己要说的话写进月报：从不自动藏的在开头，别的在次数后面", async () => {
   start("2026-10-01");
-  setUp({
-    ...fromData("chores", "例行", [], "never"),
-    adviseInReport: async (_reader, today) => [`${today} 该看看了`],
-  });
-  expect((await run())?.text).toContain("\n\n2027-01-01 该看看了\n\n这次藏起来的：");
+  setUp(
+    {
+      ...fromData("chores", "例行", [at("2026-12-20")], { weeks: 4, fewerThan: 1 }),
+      adviseInReport: async (_reader, { today }) => [`${today} 该看看了`],
+    },
+    {
+      ...fromData("steady", "时间", [], "never"),
+      adviseInReport: async (_reader, { month }) => [`数的是 ${month.start} 到 ${month.end}`],
+    },
+  );
+  const text = (await run())?.text;
+  expect(text).toContain(
+    "一共 0 次）。\n数的是 2026-11-30T16:00:00.000Z 到 2026-12-31T16:00:00.000Z\n\n例行：1 次",
+  );
+  expect(text).toContain("\n\n2027-01-01 该看看了\n\n这次藏起来的：");
 });
 
 test("2 月 1 日藏的，3 月 1 日就算藏满一个月，不拖到 4 月", async () => {

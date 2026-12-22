@@ -120,7 +120,7 @@ apps → registry → features → foundation → core
 
 **收文字怎么接。** 任务的 `run` 返回 `{ id, text, sourceLabel }`，外壳递给每个写了 `receiveText` 的功能；没有人收就算了。收的一方用 `addOnce`，同一个 `id` 只收一次，删掉也不回来。两边互不认识。
 
-**月报里说句话。** 功能的 `lifecycle` 里写 `adviseInReport`，返回的每一行原样写进月报（例行用它提醒哪几条很久没做过）。
+**月报里说句话。** 功能的 `lifecycle` 里写 `adviseInReport`，返回的每一行原样写进月报：从不自动藏的功能写在开头（时间用它报每天记几回），别的写在次数后面（例行用它提醒哪几条很久没做过）。
 
 **使用次数。** 设备把数据里看不出来的动作攒在本机（`recordUse`），同步成功后最多每小时报一次（`POST /api/usage`，只认主令牌）。同一批重发只算一次；认不出的编号跳过，不拒整批。
 

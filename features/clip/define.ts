@@ -69,7 +69,12 @@ async function describeDay({ day, timeZone, list }: DayContext): Promise<DaySect
       source: clip.source,
       sourceLabel: clip.sourceLabel,
     })),
-    markdown: clips.map((clip) => `- ${clockOf(clip.createdAt, timeZone)} ${markdownOf(clip)}`).join("\n"),
+    markdown: clips
+      .map((clip) => {
+        const from = clip.source === "agent" ? `（来自${clip.sourceLabel ?? "其他程序"}）` : "";
+        return `- ${clockOf(clip.createdAt, timeZone)} ${from}${markdownOf(clip)}`;
+      })
+      .join("\n"),
   };
 }
 

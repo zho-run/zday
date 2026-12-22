@@ -349,6 +349,30 @@ async function describeTimeDay(context: DayContext): Promise<DaySection | null> 
 
 export const statsPartId = "time.stats";
 
+/** 隔这么久以内连着记的算一次。 */
+const SAME_GO_MS = 10 * 60 * 1000;
+
+/** 新版做得成不成就看它：用得上的打点是当下一次次点的，不是攒着一口气补的。只对有记录的日子取平均。 */
+async function describeEntryRate(
+  reader: RowReader,
+  { month, timeZone }: { month: Period; timeZone: string },
+): Promise<string[]> {
+  const stamps = (await reader.list(timeEntryTable))
+    .filter(({ via, createdAt }) => via !== "import" && createdAt >= month.start && createdAt < month.end)
+    .map(({ createdAt }) => createdAt)
+    .sort();
+  const goes = stamps.filter((stamp, index) => {
+    const before = stamps[index - 1];
+    return before === undefined || Date.parse(stamp) - Date.parse(before) > SAME_GO_MS;
+  });
+  if (goes.length === 0) return [];
+  const days = new Set(goes.map((stamp) => dayOf(stamp, timeZone))).size;
+  const rate = Math.round((goes.length / days) * 10) / 10;
+  return [
+    `有记录的日子平均每天记 ${rate} 回（10 分钟内连着记的算一回）。9 回以上、空白不超过 2 天算成了；不到 5 回，先别加新功能，弄清为什么。`,
+  ];
+}
+
 export const timeDefine: FeatureDefine = {
   id: "time",
   name: "时间",
@@ -362,6 +386,7 @@ export const timeDefine: FeatureDefine = {
       (await reader.list(timeEntryTable)).filter(
         ({ via, createdAt }) => via !== "import" && createdAt >= start && createdAt < end,
       ).length,
+    adviseInReport: describeEntryRate,
   },
   parts: [
     {
