@@ -222,6 +222,39 @@ test("只有一台设备在记：怎么记、什么时候联网，传完都跟�
   }
 }, 60_000);
 
+test.each<[string, (devices: Devices) => Promise<unknown>, string[]]>([
+  ["补了备注", ({ b }) => b.note("w", "补一句"), ["散步[0,1)", "工作[1,3)"]],
+  ["把它挪开", ({ b }) => b.save(20, 21, "散步", "w"), ["工作[1,3)", "散步[20,21)"]],
+  ["把它删掉", ({ b }) => b.remove("w"), ["工作[1,3)"]],
+])("一台把一段拉长、盖掉了后一条，另一台后来%s：拉长作废，后一条不能跟着没了", async (_, act, left) => {
+  for (const isMovedOn of [false, true]) {
+    const devices = createDevices();
+    const { a, b } = devices;
+    await a.save(0, 1, "散步", "w");
+    await a.save(1, 3, "工作", "x");
+    await a.sync();
+    await b.sync();
+    await a.save(0, 3, "散步", "w");
+    if (isMovedOn) await a.save(30, 31, "散步", "w");
+    await act(devices);
+    expect(await settle(devices, "ba")).toEqual(left);
+  }
+});
+
+test("拉长作废的同一批里，还在另一条长记录中间连记了两段：剩下的半截也不丢", async () => {
+  const devices = createDevices();
+  const { a, b } = devices;
+  await a.save(20, 21, "散步", "w");
+  await a.save(0, 10, "长", "x");
+  await a.sync();
+  await b.sync();
+  await a.save(20, 22, "散步", "w");
+  await a.save(4, 6, "一", "m1");
+  await a.save(6, 7, "二", "m2");
+  await b.note("w", "补一句");
+  expect(await settle(devices, "ba")).toEqual(["长[0,4)", "一[4,6)", "二[6,7)", "长[7,10)", "散步[20,21)"]);
+});
+
 test("上传途中在刚传的那段里插记一段、又挪走：裁短了的样子还要再传，不能照迟到的回执算传过了", async () => {
   const devices = createDevices();
   const { a } = devices;

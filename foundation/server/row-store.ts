@@ -116,9 +116,11 @@ export function createRowStore(
     fields: Record<string, unknown>,
     editedAt: EditTime,
     before: ServerRow | null,
+    { distrusted }: Batch,
   ): SyncRow | null => {
     const merge = mergeByTable.get(access.table.name);
-    if (!merge || !before?.row || before.editedAt !== editedAt) return null;
+    if (!merge || distrusted.has(access.table.name)) return null;
+    if (!before?.row || before.editedAt !== editedAt) return null;
     const { id, createdAt, updatedAt } = before.row;
     const parsed = access.table.schema.safeParse({
       ...before.row,
@@ -134,13 +136,13 @@ export function createRowStore(
     access: TableAccess,
     change: PushChange & { action: "upsert" },
     now: EditTime,
-    waiting: WaitingRows,
+    batch: Batch,
   ): PushOutcome => {
     const { table, id, fields } = change;
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, id);
     if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
-      const merged = mergeWithCurrent(access, fields, editedAt, before);
+      const merged = mergeWithCurrent(access, fields, editedAt, before, batch);
       if (merged) {
         keepOldVersion(table, id, before?.row, "trimmed", now);
         access.write(merged);
@@ -166,7 +168,7 @@ export function createRowStore(
     if (before?.row) keepOldVersion(table, id, before.row, "edited", now);
     access.write(parsed.data);
     ledger.record(table, id);
-    tidyByTable.get(table)?.(createTidyContext(access, now, waiting), parsed.data);
+    tidyByTable.get(table)?.(createTidyContext(access, now, batch, id), parsed.data);
     return { table, id, result: "applied" };
   };
 
@@ -187,18 +189,29 @@ export function createRowStore(
     return asSent ? outcome : { ...outcome, current };
   };
 
-  const createTidyContext = (access: TableAccess, now: EditTime, waiting: WaitingRows): ServerTidyContext => {
+  const createTidyContext = (
+    access: TableAccess,
+    now: EditTime,
+    { waiting }: Batch,
+    incomingId: string,
+  ): ServerTidyContext => {
     const table = access.table.name;
+    const known = new Set([incomingId]);
     const keepBefore = (id: string): SyncRow | null => {
       const before = access.read(id);
       if (before) keepOldVersion(table, id, before, "trimmed", now);
       return before;
     };
     return {
-      find: (where, ...values) =>
-        access.find(where, ...values).filter(({ id }) => !waiting.has(rowKey(table, id))),
+      find: (where, ...values) => {
+        const rows = access.find(where, ...values).filter(({ id }) => !waiting.has(rowKey(table, id)));
+        for (const { id } of rows) known.add(id);
+        return rows;
+      },
       put: (row) => {
         const next = access.table.schema.parse(row);
+        // 切出来的编号是推出来的。已经有过这一行，就是设备上切过、又改过或删掉了，不能盖回去
+        if (!known.has(row.id) && readServerRow(access, row.id)) return;
         keepBefore(row.id);
         access.write(next);
         ledger.record(table, row.id);
@@ -217,12 +230,14 @@ export function createRowStore(
     access: TableAccess,
     change: PushChange & { action: "delete" },
     now: EditTime,
+    { distrusted }: Batch,
   ): PushOutcome => {
     const { table, id } = change;
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, id);
     // 设备整理掉的：删除的时刻就是那一行原来的编辑时刻
-    const isTidiedAway = mergeByTable.has(table) && !!before?.row && before.editedAt === editedAt;
+    const isTidiedAway =
+      mergeByTable.has(table) && !distrusted.has(table) && !!before?.row && before.editedAt === editedAt;
     if (!isTidiedAway && !isLaterEdit(editedAt, before?.editedAt ?? null)) {
       return { table, id, result: "superseded" };
     }
@@ -234,33 +249,41 @@ export function createRowStore(
   };
 
   // better-sqlite3 的事务套在事务里就是保存点：这一条出错只退这一条
-  const applyChange = db.transaction(
-    (change: PushChange, now: EditTime, waiting: WaitingRows): PushOutcome => {
-      const access = accessByTable.get(change.table);
-      if (!access) return { table: change.table, id: change.id, result: "rejected", reason: "unknown_table" };
-      return change.action === "upsert"
-        ? upsertRow(access, change, now, waiting)
-        : deleteRow(access, change, now);
-    },
-  );
+  const applyChange = db.transaction((change: PushChange, now: EditTime, batch: Batch): PushOutcome => {
+    const access = accessByTable.get(change.table);
+    if (!access) return { table: change.table, id: change.id, result: "rejected", reason: "unknown_table" };
+    return change.action === "upsert"
+      ? upsertRow(access, change, now, batch)
+      : deleteRow(access, change, now, batch);
+  });
+
+  /** 库里已经有更晚的编辑，这一次作废。 */
+  const isOutdated = (change: PushChange, now: EditTime): boolean => {
+    const access = accessByTable.get(change.table);
+    const before = access ? readServerRow(access, change.id) : null;
+    return before !== null && before.editedAt > clampEditTime(change.editedAt, now);
+  };
 
   /** 轮到它时会真的换掉库里的样子。 */
-  const willLand = (change: PushChange, now: EditTime): boolean => {
+  const willLand = (change: PushChange, now: EditTime, distrusted: Batch["distrusted"]): boolean => {
     const access = accessByTable.get(change.table);
     if (!access) return false;
     const editedAt = clampEditTime(change.editedAt, now);
     const before = readServerRow(access, change.id);
     if (isLaterEdit(editedAt, before?.editedAt ?? null)) return true;
     return change.action === "delete"
-      ? mergeByTable.has(change.table) && !!before?.row && before.editedAt === editedAt
-      : mergeWithCurrent(access, change.fields, editedAt, before) !== null;
+      ? mergeByTable.has(change.table) &&
+          !distrusted.has(change.table) &&
+          !!before?.row &&
+          before.editedAt === editedAt
+      : mergeWithCurrent(access, change.fields, editedAt, before, { ...NO_BATCH, distrusted }) !== null;
   };
 
   /** 等着的时候别的行没跟它让位，它自己又没被收下，就照它在库里的样子补让一次。 */
   const tidyLeftBehind = db.transaction(({ table, id }: PushOutcome, now: EditTime) => {
     const access = accessByTable.get(table);
     const row = access?.read(id);
-    if (access && row) tidyByTable.get(table)?.(createTidyContext(access, now, new Set()), row);
+    if (access && row) tidyByTable.get(table)?.(createTidyContext(access, now, NO_BATCH, id), row);
   });
 
   const push = db.transaction((request: PushRequest, at: Date): PushResponse => {
@@ -277,14 +300,19 @@ export function createRowStore(
     const receipt = selectReceipt.get(request.requestId) as string | undefined;
     if (receipt !== undefined) return answer(JSON.parse(receipt) as PushOutcome[], 0);
 
+    const distrusted = new Set(
+      request.changes.filter((change) => isOutdated(change, now)).map(({ table }) => table),
+    );
     const waiting = new Set(
-      request.changes.filter((change) => willLand(change, now)).map(({ table, id }) => rowKey(table, id)),
+      request.changes
+        .filter((change) => willLand(change, now, distrusted))
+        .map(({ table, id }) => rowKey(table, id)),
     );
     const hadToWait = new Set(waiting);
     const settled = request.changes.map((change): PushOutcome => {
       waiting.delete(rowKey(change.table, change.id));
       try {
-        return applyChange(change, now, waiting);
+        return applyChange(change, now, { waiting, distrusted });
       } catch (error) {
         if (!isContentError(error)) throw error;
         console.error(`${change.table}/${change.id} 落库失败，退回给设备：`, error);
@@ -393,6 +421,17 @@ export function createRowStore(
  * 比库里旧的不算在内：它们落不了库，库里那行就是最后的样子，不参与让位的话同一段时间会叠着两条。
  */
 type WaitingRows = ReadonlySet<string>;
+
+/** 正在落库的这一批。 */
+interface Batch {
+  waiting: WaitingRows;
+  /**
+   * 这一批里有编辑输给了更晚的编辑的表。设备整理过的样子不照收：可能正是输掉的那次编辑挤的，
+   * 照收的话，编辑作废了，被它盖掉的行却没了。退回来由服务器自己整理，最多长回来一截。
+   */
+  distrusted: ReadonlySet<string>;
+}
+const NO_BATCH: Batch = { waiting: new Set(), distrusted: new Set() };
 const rowKey = (table: string, id: string) => `${table}/${id}`;
 
 const writableFields = (table: SyncTable) =>
