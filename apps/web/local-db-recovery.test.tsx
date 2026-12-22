@@ -11,6 +11,7 @@ import { watchLocalDb } from "#foundation/client/recovery/local-db-recovery.ts";
 import { reloadOncePerMinute } from "#foundation/client/recovery/reload-once.ts";
 import { LocalDbContext } from "#foundation/client/rows.ts";
 import { RunningSyncContext } from "#foundation/client/sync/run-sync.ts";
+import { BlockBoundary } from "./BlockBoundary.tsx";
 import { CrashScreen } from "./CrashScreen.tsx";
 import { Shell } from "./Shell.tsx";
 
@@ -63,7 +64,7 @@ test("打开一直没下文：页面说清楚，不是一直空着", async () =>
       <RunningSyncContext value={sync}>
         <MemoryRouter>
           <CrashScreen>
-            <Shell features={[]} />
+            <Shell features={[]} defines={[]} />
           </CrashScreen>
         </MemoryRouter>
       </RunningSyncContext>
@@ -98,6 +99,21 @@ test("查到一半连接丢了：重开后接着显示，不让人看到崩溃�
   expect(await screen.findByText("列表内容")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(reload).not.toHaveBeenCalled();
+});
+
+test("今天页某一块查到一半连接丢了：照样重开，不停在「这一块打不开了」", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const querier = vi.fn().mockRejectedValueOnce(lost()).mockResolvedValue("列表内容");
+  render(
+    <LocalDbContext value={db}>
+      <CrashScreen>
+        <BlockBoundary>
+          <List querier={querier} />
+        </BlockBoundary>
+      </CrashScreen>
+    </LocalDbContext>,
+  );
+  expect(await screen.findByText("列表内容")).toBeTruthy();
 });
 
 test("重开完马上又丢：重新载入一次，不在原地来回转圈", async () => {

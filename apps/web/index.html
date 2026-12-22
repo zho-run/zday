@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>zday</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- React 的调度器在自己加载时就把 setImmediate 取走，之后换什么它都不看，所以这段必须是普通脚本、
          排在模块脚本前面。没有它 React 会自建一条 MessageChannel：iPhone 在后台回收网络进程时会把它永久
          弄哑，回来后弹层点得开、页面却切不动。这里只管怎么投递，什么时候换通道在

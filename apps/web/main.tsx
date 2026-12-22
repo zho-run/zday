@@ -50,7 +50,7 @@ createRoot(root).render(
       <RunningSyncContext value={sync}>
         <BrowserRouter>
           <CrashScreen>
-            <Shell features={featureClients} />
+            <Shell features={featureClients} defines={featureDefines} />
           </CrashScreen>
         </BrowserRouter>
       </RunningSyncContext>

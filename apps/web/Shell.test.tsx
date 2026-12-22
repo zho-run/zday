@@ -46,7 +46,7 @@ const open = (features: readonly FeatureClient[], state: Partial<SyncState> = {}
       <RunningSyncContext value={sync}>
         <MemoryRouter initialEntries={[address]}>
           <CrashScreen>
-            <Shell features={features} />
+            <Shell features={features} defines={featureDefines} />
           </CrashScreen>
         </MemoryRouter>
       </RunningSyncContext>
@@ -59,43 +59,44 @@ const navTitles = () =>
     .getAllByRole("link")
     .map(({ textContent }) => textContent);
 
-test("登记了哪些功能就有哪些入口，首页是第一个，末尾是设置", () => {
+test("登记了哪些功能就有哪些入口，首页是今天，末尾是设置", async () => {
   const titles = featureClients.flatMap(({ pages = [] }) =>
     pages.flatMap(({ inNav, title }) => (inNav ? [title] : [])),
   );
   open(featureClients);
-  expect(navTitles()).toEqual([...titles, "设置"]);
-  expect(screen.getByRole("link", { current: "page" }).textContent).toBe(titles[0] ?? "设置");
+  await vi.waitFor(() => expect(navTitles()).toEqual(["今天", ...titles, "设置"]));
+  expect(screen.getByRole("link", { current: "page" }).textContent).toBe("今天");
 });
 
-test("不进导航的页面不出现在导航里，但地址打得开", () => {
+test("不进导航的页面不出现在导航里，但地址打得开", async () => {
   const features = [
     { id: "hidden", pages: [{ path: "/hidden", title: "藏着的", inNav: false, Component: Hidden }] },
     { id: "no-page" },
     { id: "shown", pages: [{ path: "/shown", title: "露着的", inNav: true, Component: Shown }] },
   ];
-  open(features);
-  expect(navTitles()).toEqual(["露着的", "设置"]);
-  expect(screen.getByText("露着的内容")).toBeTruthy();
+  open(features, {}, "/shown");
+  expect(await screen.findByText("露着的内容")).toBeTruthy();
+  expect(navTitles()).toEqual(["今天", "露着的", "设置"]);
   cleanup();
   open(features, {}, "/hidden");
-  expect(screen.getByText("藏着的内容")).toBeTruthy();
+  expect(await screen.findByText("藏着的内容")).toBeTruthy();
 });
 
-test("一个功能都没有时，打开就是设置", () => {
+test("一个功能都没有时，今天和设置照样打得开", async () => {
   open([]);
-  expect(navTitles()).toEqual(["设置"]);
-  expect(screen.getByRole("heading", { name: "连接" })).toBeTruthy();
+  expect(navTitles()).toEqual(["今天", "设置"]);
+  fireEvent.click(screen.getByRole("link", { name: "设置" }));
+  expect(await screen.findByRole("heading", { name: "连接" })).toBeTruthy();
 });
 
 test("放弃改动没写成、连接没存下，都说出来", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const db = open([], { blocked: 1 });
+  const db = open([], { blocked: 1 }, "/settings");
   db.outbox.hook("deleting", () => {
     throw new Error("写不进去");
   });
   await db.outbox.put({ table: "clips", id: "a", action: "upsert", editedAt: "", blocked: true });
-  fireEvent.click(screen.getByRole("button", { name: "放弃它们" }));
+  fireEvent.click(await screen.findByRole("button", { name: "放弃它们" }));
   fireEvent.click(screen.getByRole("button", { name: /确认放弃/ }));
   expect((await screen.findByRole("alert")).textContent).toContain("没放弃成");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {

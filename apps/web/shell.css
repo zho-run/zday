@@ -113,6 +113,148 @@ body {
   color: var(--color-ink-2);
 }
 
+.day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* 放不下时（带年份的日期、很窄的屏）右边两个按钮整组换到下一行 */
+.day-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.day-switch {
+  display: flex;
+  align-items: center;
+}
+
+/* 375 宽的手机上「‹ 日期 ›」和右边两个按钮要排在一行，左右留白都收着 */
+.day-step {
+  min-width: var(--space-7);
+  min-height: var(--space-8);
+  padding: 0;
+  font-size: var(--text-size-h1);
+  text-decoration: none;
+}
+
+.day-name {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-8);
+  border-radius: var(--radius-ctl);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.day-name:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+}
+
+.day-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.day-actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.day-actions .ds-btn {
+  min-height: var(--space-8);
+  padding: 0 var(--space-2);
+  text-decoration: none;
+}
+
+.day-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.block-problem {
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.search-query {
+  width: 100%;
+  min-height: var(--space-8);
+}
+
+.search-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-list li + li {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.search-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-8);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.search-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-day {
+  flex: none;
+}
+
+.features-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.features-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-8);
+  cursor: pointer;
+}
+
+.features-row input {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  accent-color: var(--color-accent);
+}
+
+.features-note {
+  display: block;
+}
+
 /* 老办法复制时用一下的输入框：要在页面里才选得中，但不能让页面跳动 */
 .copy-holder {
   position: fixed;
