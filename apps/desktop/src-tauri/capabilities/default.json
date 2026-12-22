@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "页面能用的外壳能力；加新窗口时要写进 windows，不然它什么都叫不动",
-  "windows": ["main"],
+  "windows": ["main", "hotkey"],
   "permissions": ["core:default"]
 }

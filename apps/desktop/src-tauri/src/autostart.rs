@@ -90,7 +90,7 @@ mod tests {
         Prefs {
             autostart_off,
             autostart_path: autostart_path.map(Into::into),
-            window: None,
+            ..Prefs::default()
         }
     }
 

@@ -25,17 +25,21 @@ export function CategoryButtons({
   categories,
   label,
   onPick,
+  isNumbered,
 }: {
   shown: readonly Category[];
   categories: readonly Category[];
   label: string;
   onPick: (categoryId: string) => void;
+  /** 热键小条上标出按几号键。 */
+  isNumbered?: boolean;
 }) {
   return (
     <ul className="time-grid" aria-label={label}>
-      {shown.map((category) => (
+      {shown.map((category, index) => (
         <li key={category.id}>
           <button type="button" className="ds-btn time-category" onClick={() => onPick(category.id)}>
+            {isNumbered && <span className="time-key">{index + 1}</span>}
             <ColorDot color={category.color} />
             <span className="time-category-name">{labelOf(categories, category.id)}</span>
           </button>

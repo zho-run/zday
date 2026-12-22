@@ -22,6 +22,21 @@
         "visible": false,
         "focus": false,
         "create": false
+      },
+      {
+        "label": "hotkey",
+        "title": "zday",
+        "width": 440,
+        "height": 300,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "visible": false,
+        "focus": false,
+        "create": false
       }
     ],
     "security": {

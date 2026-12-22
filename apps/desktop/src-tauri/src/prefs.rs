@@ -1,8 +1,8 @@
 //! 只属于这台电脑的几项设置，存在配置目录的 desktop.json，不同步。
-//! 读写都在主线程上（窗口事件和同步命令），所以不用锁。
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -16,6 +16,27 @@ pub struct Prefs {
     /// 上次注册开机自启时程序在哪。
     pub autostart_path: Option<String>,
     pub window: Option<WindowState>,
+    pub hotkey: HotkeyPref,
+    pub dev_hotkey: HotkeyPref,
+}
+
+impl Prefs {
+    /// 开发版单独记一份：两个版本共用这个文件，开发版不能照着正式版设的去抢。
+    pub fn hotkey(&mut self) -> &mut HotkeyPref {
+        if cfg!(debug_assertions) {
+            &mut self.dev_hotkey
+        } else {
+            &mut self.hotkey
+        }
+    }
+}
+
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyPref {
+    /// 用户换过的组合；没换过是 None。
+    pub keys: Option<String>,
+    pub off: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +58,9 @@ pub fn read_prefs(app: &AppHandle) -> Result<Prefs> {
 }
 
 pub fn update_prefs(app: &AppHandle, change: impl FnOnce(&mut Prefs)) -> Result<()> {
+    // 热键的命令不在主线程上，两边同时改会丢掉一边
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().expect("写设置的锁坏了");
     let path = prefs_path(app)?;
     let mut prefs = read_prefs_at(&path)?;
     change(&mut prefs);

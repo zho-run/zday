@@ -49,6 +49,8 @@ export interface FeatureClient {
   /** 哪张表存下后要整理。 */
   tidy?: Readonly<Record<string, ClientTidy>>;
   pages?: readonly FeaturePage[];
+  /** 全局热键弹出的小条用哪一页（pages 里的某一个）。只有桌面外壳用，网页里打开它会回今天页。 */
+  hotkeyPage?: { path: string; title: string };
   dayBlocks?: readonly DayBlock[];
   /** 设置页里的一张卡片。 */
   SettingsBlock?: ComponentType;

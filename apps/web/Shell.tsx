@@ -36,8 +36,11 @@ export function Shell({
   const problem = describeSync(useSyncState()).problem;
   const { pathname } = useLocation();
   const isOnDay = pathname === "/" || pathname.startsWith("/day/");
-  const pages = features.flatMap(({ id, pages = [] }) =>
-    pages.map((page) => ({ ...page, partId: page.partId ?? id, featureId: id })),
+  // 热键小条那一页只在桌面外壳的小窗口里画；在这里打开它就回今天页
+  const pages = features.flatMap(({ id, pages = [], hotkeyPage }) =>
+    pages
+      .filter((page) => page.path !== hotkeyPage?.path)
+      .map((page) => ({ ...page, partId: page.partId ?? id, featureId: id })),
   );
   const navPages = hidden
     ? pages.filter(

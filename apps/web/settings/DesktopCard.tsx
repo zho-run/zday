@@ -7,6 +7,7 @@ import {
   setAutostart,
 } from "#foundation/client/desktop.ts";
 import { shellKind } from "#foundation/client/shell-kind.ts";
+import { HotkeyRow } from "./HotkeyRow.tsx";
 import { Problem } from "./Problem.tsx";
 
 /** 后台也在查更新，开着设置页时隔一会儿看一眼。 */
@@ -55,7 +56,7 @@ function ThisComputer() {
   };
 
   if (!status) return null;
-  const { version, autostart, update } = status;
+  const { version, autostart, hotkey, update } = status;
   const isBusy = isChecking || update.phase === "busy";
   return (
     <section className="ds-card settings-card">
@@ -71,6 +72,7 @@ function ThisComputer() {
         </label>
       )}
       <p className="settings-status">点右上角关闭，只是缩到右下角；要退出，右键那里的图标点「退出」。</p>
+      {hotkey && <HotkeyRow hotkey={hotkey} onChanged={refresh} />}
       <p className="settings-status">版本 {version === "0.0.0" ? "开发版" : version}</p>
       {update.phase === "off" && <p className="settings-status">这一版不会自动更新</p>}
       {update.phase !== "off" && isBusy && <p className="settings-status">正在检查更新…</p>}

@@ -94,7 +94,7 @@ export function removeEntry(db: LocalDb, id: string): Promise<EntryChange> {
 }
 
 /**
- * 点一下分类：从上次记到 pressedAt。刚记过返回 null。
+ * 点一下分类（或热键小条里选一个）：从上次记到 pressedAt。刚记过返回 null。
  * 读「上一条」和写入在同一个事务里，连点两下时第二下看得到第一下写的。
  */
 export function punchTo(
@@ -102,13 +102,14 @@ export function punchTo(
   categoryId: string,
   pressedAt: Date,
   timeZone: string,
+  via: "punch" | "hotkey",
 ): Promise<{ id: string; change: EntryChange } | null> {
   return changeTogether(db, async () => {
     const latest = latestEnding(await listRows(db, timeEntryTable, { limit: RECENT_COUNT }));
     const span = nextPunch({ latest, now: pressedAt, timeZone });
     if (!span) return null;
     const id = newId();
-    const fields = { id, categoryId, ...span, note: null, via: "punch" as const };
+    const fields = { id, categoryId, ...span, note: null, via };
     return { id, change: await saveEntry(db, fields) };
   });
 }
