@@ -1,0 +1,229 @@
+import { isDeepStrictEqual } from "node:util";
+import SqliteDatabase from "better-sqlite3";
+import { clampEditTime, type EditTime, isLaterEdit } from "#core/edit-time.ts";
+import type {
+  PullResponse,
+  PushChange,
+  PushOutcome,
+  PushRequest,
+  PushResponse,
+  ServerRow,
+} from "#core/sync-protocol.ts";
+import type { SyncTable } from "#core/sync-table.ts";
+import { type Database, migrate } from "./database.ts";
+import type { FeatureServer } from "./feature-server.ts";
+import { FOUNDATION_STEPS, openLedger } from "./ledger.ts";
+import { openTableAccess, type TableAccess } from "./table-access.ts";
+
+const DAY_MS = 86_400_000;
+const RECEIPT_KEPT_MS = DAY_MS;
+const REPLACED_KEPT_MS = 30 * DAY_MS;
+
+type ReplacedReason = "edited" | "deleted" | "trimmed" | "late";
+
+export interface RowStore {
+  ledgerId: string;
+  latestSeq(): number;
+  push(request: PushRequest, now: Date): PushResponse;
+  pull(since: number, limit: number, now: Date): PullResponse;
+  /** 服务器自己补的字段（如网页标题）。不动 updatedAt，否则会压掉别的设备还没传上来的编辑。 */
+  writeServerFields(table: string, id: string, fields: Record<string, unknown>): void;
+  /** 清掉留底超过 30 天的旧版本，返回清了几条。 */
+  pruneReplaced(now: Date): number;
+}
+
+export function createRowStore(
+  db: Database,
+  tables: readonly SyncTable[],
+  features: readonly FeatureServer[] = [],
+): RowStore {
+  migrate(db, "foundation", FOUNDATION_STEPS);
+  for (const feature of features) migrate(db, feature.id, feature.migrations);
+
+  const ledger = openLedger(db);
+  const accessByTable = new Map(tables.map((table) => [table.name, openTableAccess(db, table)]));
+
+  const selectDeleted = db
+    .prepare("SELECT edited_at FROM deleted_rows WHERE table_name = ? AND row_id = ?")
+    .pluck();
+  const markDeleted = db.prepare(
+    "INSERT OR REPLACE INTO deleted_rows (table_name, row_id, edited_at) VALUES (?, ?, ?)",
+  );
+  const keepReplaced = db.prepare(
+    "INSERT INTO replaced_rows (table_name, row_id, row_json, reason, replaced_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  const selectReceipt = db.prepare("SELECT response_json FROM push_receipts WHERE request_id = ?").pluck();
+  const saveReceipt = db.prepare(
+    "INSERT INTO push_receipts (request_id, response_json, created_at) VALUES (?, ?, ?)",
+  );
+  const pruneReceipts = db.prepare("DELETE FROM push_receipts WHERE created_at < ?");
+  const pruneReplacedRows = db.prepare("DELETE FROM replaced_rows WHERE replaced_at < ?");
+
+  const keepOldVersion = (
+    table: string,
+    id: string,
+    version: unknown,
+    reason: ReplacedReason,
+    now: EditTime,
+  ) => {
+    keepReplaced.run(table, id, JSON.stringify(version), reason, now);
+  };
+
+  /** 这一行现在的样子；从没有过就是 null。行还在，就以行为准：活过来的行，以前的删除记录不作数。 */
+  const readServerRow = (access: TableAccess, id: string): ServerRow | null => {
+    const table = access.table.name;
+    const row = access.read(id);
+    if (row) return { table, id, editedAt: row.updatedAt, row: { ...row } };
+    const deletedAt = selectDeleted.get(table, id) as EditTime | undefined;
+    return deletedAt === undefined ? null : { table, id, editedAt: deletedAt, row: null };
+  };
+
+  /** 来包里服务器认的那部分：不认识的字段、只由服务器写的字段都去掉。 */
+  const pickWritable = (table: SyncTable, fields: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(fields).filter(([field]) => writableFields(table).includes(field)));
+
+  const upsertRow = (
+    access: TableAccess,
+    change: PushChange & { action: "upsert" },
+    now: EditTime,
+  ): PushOutcome => {
+    const { table, id, fields } = change;
+    const editedAt = clampEditTime(change.editedAt, now);
+    const before = readServerRow(access, id);
+    if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
+      const resent =
+        editedAt === before?.editedAt && isSameContent(writableFields(access.table), fields, before.row);
+      if (!resent) keepOldVersion(table, id, fields, "late", now);
+      return { table, id, result: "superseded", current: before ?? undefined };
+    }
+
+    const createdAt = before?.row?.createdAt ?? fields.createdAt ?? editedAt;
+    const parsed = access.table.schema.safeParse({
+      ...before?.row,
+      ...pickWritable(access.table, fields),
+      id,
+      createdAt: typeof createdAt === "string" ? clampEditTime(createdAt, now) : createdAt,
+      updatedAt: editedAt,
+    });
+    if (!parsed.success) return { table, id, result: "rejected", reason: "invalid" };
+
+    if (before?.row) keepOldVersion(table, id, before.row, "edited", now);
+    access.write(parsed.data);
+    ledger.record(table, id);
+
+    const after = readServerRow(access, id);
+    const asSent =
+      after !== null &&
+      editedAt === change.editedAt &&
+      isSameContent(Object.keys(access.table.columns), fields, after.row);
+    return { table, id, result: "applied", current: asSent ? undefined : (after ?? undefined) };
+  };
+
+  const deleteRow = (
+    access: TableAccess,
+    change: PushChange & { action: "delete" },
+    now: EditTime,
+  ): PushOutcome => {
+    const { table, id } = change;
+    const editedAt = clampEditTime(change.editedAt, now);
+    const before = readServerRow(access, id);
+    if (!isLaterEdit(editedAt, before?.editedAt ?? null)) {
+      return { table, id, result: "superseded", current: before ?? undefined };
+    }
+    if (before?.row) keepOldVersion(table, id, before.row, "deleted", now);
+    access.remove(id);
+    markDeleted.run(table, id, editedAt);
+    ledger.record(table, id);
+    return { table, id, result: "applied" };
+  };
+
+  // better-sqlite3 的事务套在事务里就是保存点：这一条出错只退这一条
+  const applyChange = db.transaction((change: PushChange, now: EditTime): PushOutcome => {
+    const access = accessByTable.get(change.table);
+    if (!access) return { table: change.table, id: change.id, result: "rejected", reason: "unknown_table" };
+    return change.action === "upsert" ? upsertRow(access, change, now) : deleteRow(access, change, now);
+  });
+
+  const push = db.transaction((request: PushRequest, at: Date): PushResponse => {
+    const receipt = selectReceipt.get(request.requestId) as string | undefined;
+    if (receipt !== undefined) return JSON.parse(receipt) as PushResponse;
+    const now = at.toISOString();
+    const outcomes = request.changes.map((change): PushOutcome => {
+      try {
+        return applyChange(change, now);
+      } catch (error) {
+        if (!isContentError(error)) throw error;
+        console.error(`${change.table}/${change.id} 落库失败，退回给设备：`, error);
+        return { table: change.table, id: change.id, result: "rejected", reason: "invalid" };
+      }
+    });
+    const response: PushResponse = {
+      ledgerId: ledger.ledgerId,
+      serverTime: now,
+      latestSeq: ledger.latestSeq(),
+      appliedCount: outcomes.filter(({ result }) => result === "applied").length,
+      outcomes,
+    };
+    pruneReceipts.run(new Date(at.getTime() - RECEIPT_KEPT_MS).toISOString());
+    saveReceipt.run(request.requestId, JSON.stringify(response), now);
+    return response;
+  });
+
+  const pull = db.transaction((since: number, limit: number, now: Date): PullResponse => {
+    const latestSeq = ledger.latestSeq();
+    const found = ledger.listSince(since, limit + 1);
+    const page = found.slice(0, limit);
+    const hasMore = found.length > limit;
+    return {
+      ledgerId: ledger.ledgerId,
+      serverTime: now.toISOString(),
+      latestSeq,
+      hasMore,
+      nextSince: hasMore ? (page.at(-1)?.seq ?? since) : latestSeq,
+      rows: page.flatMap(({ table, id }) => {
+        // 已经拆掉的功能，表还在库里，但不再往外发
+        const access = accessByTable.get(table);
+        const row = access ? readServerRow(access, id) : null;
+        return row ? [row] : [];
+      }),
+    };
+  });
+
+  const writeServerFields = db.transaction((table: string, id: string, fields: Record<string, unknown>) => {
+    const access = accessByTable.get(table);
+    if (!access) throw new Error(`没有这张同步表：${table}`);
+    const notAllowed = Object.keys(fields).filter((field) => !access.table.serverOnly.includes(field));
+    if (notAllowed.length > 0) throw new Error(`这些字段不归服务器写：${table}.${notAllowed.join("、")}`);
+    const row = access.read(id);
+    if (!row) return;
+    const next = access.table.schema.parse({ ...row, ...fields });
+    if (isDeepStrictEqual(next, row)) return;
+    access.write(next);
+    ledger.record(table, id);
+  });
+
+  return {
+    ledgerId: ledger.ledgerId,
+    latestSeq: ledger.latestSeq,
+    push: (request, now) => push.immediate(request, now),
+    pull,
+    writeServerFields: (table, id, fields) => writeServerFields.immediate(table, id, fields),
+    pruneReplaced: (now) =>
+      pruneReplacedRows.run(new Date(now.getTime() - REPLACED_KEPT_MS).toISOString()).changes,
+  };
+}
+
+const writableFields = (table: SyncTable) =>
+  Object.keys(table.columns).filter((field) => !table.serverOnly.includes(field));
+
+/** 设备发来的和库里的是不是一回事。只比服务器认识的字段：不认识的没存，谈不上改没改。 */
+function isSameContent(fields: string[], sent: Record<string, unknown>, stored: ServerRow["row"]): boolean {
+  if (stored === null) return false;
+  return ["createdAt", ...fields].every(
+    (field) => field in sent && isDeepStrictEqual(sent[field], stored[field]),
+  );
+}
+
+/** 这一条的内容有问题才算；磁盘满、库被占用这类要让整批失败，等设备重试。 */
+const isContentError = (error: unknown) =>
+  !(error instanceof SqliteDatabase.SqliteError) || error.code.startsWith("SQLITE_CONSTRAINT");
