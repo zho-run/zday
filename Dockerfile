@@ -1,6 +1,7 @@
 FROM node:22-slim AS base
 WORKDIR /app
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# CI：pnpm 要重建 node_modules 时直接动手，不停下来等人确认
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CI=true
 RUN corepack enable
 
 # 依赖先按锁文件下载好，只改代码时这一层不用重来
