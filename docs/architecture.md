@@ -16,7 +16,7 @@ apps → registry → features → foundation → core
 
 网页端与服务器互不引用，两边共用的只有 `core/` 和各功能的 `define.ts`。
 
-**标准：删掉一个功能的文件夹和它在 `registry/` 里的行，其余检查照样全过。**
+**标准：删掉一个功能的文件夹和它在 `registry/` 里的行，类型检查、测试、构建照样全过。** `pnpm check:drill` 会在临时副本里把每个功能真的拆一遍，所以 `registry/` 里属于某个功能的行，行尾都要标 `// feature:<编号>`。
 
 ## 词表
 
@@ -49,6 +49,8 @@ apps → registry → features → foundation → core
 | 组件里写 `style=`                  | 代码规范   | `不写行内样式`                      |
 | 测试里 `setTimeout(resolve, 50)`   | 禁真实等待 | 指出文件和行号                      |
 | 类型错误只在测试文件里             | 类型检查   | 测试文件也查                        |
+| 外壳写死某个功能的地址             | 拆除演练   | 拆掉那个功能后，哪条测试不过        |
+| 功能在 `registry/` 里的行没有标记  | 拆除演练   | `没有标着「// feature:…」的行`      |
 | 提交里有假的 GitHub 令牌           | 提交钩子   | `github-pat`，提交被拒              |
 
 ## 搬来的地基
