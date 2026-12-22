@@ -11,6 +11,7 @@ const STEPS = [
   ["禁真实等待", "pnpm -s check:wait"],
   ["测试", "pnpm -s test"],
   ["构建", "pnpm -s build"],
+  ["拆除演练", "pnpm -s check:drill"],
 ];
 
 for (const [index, [name, command]] of STEPS.entries()) {

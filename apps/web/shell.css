@@ -1,0 +1,100 @@
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: 720px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: env(safe-area-inset-top) var(--space-4) 0;
+}
+
+.shell-preview {
+  margin: var(--space-2) 0 0;
+  color: var(--color-ink-3);
+  font-size: var(--text-size-caption);
+  text-align: center;
+}
+
+.shell-problem {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--color-surface-elevated);
+  color: var(--color-warn);
+  font-size: var(--text-size-caption);
+  text-align: center;
+  text-decoration: none;
+}
+
+.shell-page {
+  flex: 1;
+  padding: var(--space-4) 0;
+}
+
+.shell-nav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  margin: 0 calc(-1 * var(--space-4));
+  border-top: 1px solid var(--color-border);
+  background: var(--color-page);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.shell-link {
+  flex: 1;
+  padding: var(--space-3);
+  color: var(--color-ink-2);
+  text-align: center;
+  text-decoration: none;
+}
+
+.shell-link.active {
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.settings-problem {
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.settings-status {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  color: var(--color-ink-2);
+}
+
+/* 老办法复制时用一下的输入框：要在页面里才选得中，但不能让页面跳动 */
+.copy-holder {
+  position: fixed;
+  top: 0;
+  opacity: 0;
+}

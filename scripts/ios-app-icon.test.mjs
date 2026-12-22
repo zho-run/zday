@@ -1,11 +1,17 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { installAppIcon } from "./ios-app-icon.mjs";
+
+const folders = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true });
+});
 
 const makeIconset = (images) => {
   const folder = mkdtempSync(join(tmpdir(), "zday-icon-"));
+  folders.push(folder);
   writeFileSync(join(folder, "Contents.json"), JSON.stringify({ images }));
   writeFileSync(join(folder, "source.png"), "新图标");
   return folder;

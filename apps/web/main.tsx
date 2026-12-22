@@ -1,33 +1,36 @@
-import { StrictMode, useState } from "react";
+// 公用样式要排在最前面，功能自己的样式才盖得住它
+import "./styles/tokens.css";
+import "./styles/components.css";
+import "./shell.css";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-
-const KEEP_KEY = "zday-shell-check";
-
-/** 临时的空壳页：只用来试 iPhone 上新旧两个 App 能不能并存、续签后数据在不在。随手存做好后换掉。 */
-function ShellCheck() {
-  const [kept, setKept] = useState(() => localStorage.getItem(KEEP_KEY) ?? "");
-  return (
-    <main>
-      <h1>zday 空壳</h1>
-      <p>构建编号：{import.meta.env.VITE_BUILD_ID ?? "本机"}</p>
-      <label>
-        随便写点什么，续签后回来看还在不在：
-        <input
-          value={kept}
-          onChange={(event) => {
-            setKept(event.target.value);
-            localStorage.setItem(KEEP_KEY, event.target.value);
-          }}
-        />
-      </label>
-    </main>
-  );
-}
+import { BrowserRouter } from "react-router";
+import { LocalDb } from "#foundation/client/local-db.ts";
+import { LocalDbContext } from "#foundation/client/rows.ts";
+import { RunningSyncContext, startSync } from "#foundation/client/sync/run-sync.ts";
+import { featureClients } from "#registry/client.ts";
+import { featureDefines } from "#registry/define.ts";
+import { CrashScreen } from "./CrashScreen.tsx";
+import { Shell } from "./Shell.tsx";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("页面缺少 #root");
+
+const db = new LocalDb({
+  tables: featureDefines.flatMap(({ tables }) => tables),
+  features: featureClients,
+});
+
 createRoot(root).render(
   <StrictMode>
-    <ShellCheck />
+    <LocalDbContext value={db}>
+      <RunningSyncContext value={startSync(db)}>
+        <BrowserRouter>
+          <CrashScreen>
+            <Shell features={featureClients} />
+          </CrashScreen>
+        </BrowserRouter>
+      </RunningSyncContext>
+    </LocalDbContext>
   </StrictMode>,
 );

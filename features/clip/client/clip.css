@@ -1,0 +1,95 @@
+.clip-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.clip-new {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.clip-new-text,
+.clip-item-editor {
+  width: 100%;
+  resize: vertical;
+}
+
+.clip-problem {
+  align-self: flex-start;
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.clip-problem p {
+  margin: 0;
+}
+
+.clip-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.clip-filter-on {
+  color: var(--color-accent-ink);
+  background: var(--color-accent-soft);
+}
+
+.clip-filter-query {
+  flex: 1;
+  min-width: 0;
+}
+
+.clip-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.clip-item-text,
+.clip-item-link {
+  margin: 0;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clip-item-link {
+  color: var(--color-accent-ink);
+}
+
+.clip-problem .clip-item-text {
+  margin-top: var(--space-2);
+  color: var(--color-ink);
+}
+
+.clip-item-address {
+  display: block;
+  color: var(--color-ink-3);
+  font-size: var(--text-size-caption);
+}
+
+.clip-item-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.clip-item-bar > .ds-text-caption {
+  margin-right: auto;
+}
