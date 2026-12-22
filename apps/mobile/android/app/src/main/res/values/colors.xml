@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 和网页底色同一个值 -->
+    <color name="page_background">#0e1320</color>
+</resources>

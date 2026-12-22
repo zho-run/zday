@@ -1,0 +1,57 @@
+apply plugin: 'com.android.application'
+
+// 版本号和签名都从环境变量来。没给签名时打出来的文件名带 unsigned，发布流程认不到它，不会误传。
+def releaseKeystore = System.getenv('ZDAY_KEYSTORE_FILE')
+def releaseCode = (System.getenv('ZDAY_VERSION_CODE') ?: '1') as Integer
+
+android {
+    namespace "app.zday"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        // 定了就不能改：改了系统会当成另一个 App，本机数据也跟着分家
+        applicationId "app.zday"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode releaseCode
+        versionName releaseCode.toString()
+        aaptOptions {
+            // 默认规则会漏掉下划线开头的网页文件
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (releaseKeystore) {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('ZDAY_KEYSTORE_PASSWORD')
+                keyAlias 'zday'
+                keyPassword System.getenv('ZDAY_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (releaseKeystore) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'

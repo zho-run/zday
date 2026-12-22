@@ -123,6 +123,9 @@ importers:
 
   apps/mobile:
     dependencies:
+      '@capacitor/android':
+        specifier: 7.6.11
+        version: 7.6.11(@capacitor/core@7.6.11)
       '@capacitor/app':
         specifier: 'catalog:'
         version: 7.1.2(@capacitor/core@7.6.11)
@@ -241,6 +244,11 @@ packages:
   '@bramus/specificity@2.4.6':
     resolution: {integrity: sha512-ehaDN0FslKvgpagkz74OxIHfQoqsHTAUkU2UdJsk9b3nyMgmXAc0pVm5gtyHX+0ltpbrKFEBsFiXIuSairsttA==}
     hasBin: true
+
+  '@capacitor/android@7.6.11':
+    resolution: {integrity: sha512-ukNpc4yWUAn6p69kL6PbhtdyCc0bhA5+0RJ2P1wb+6HsBl0/p/YH3qI7bfjNLorSxPUm5eyqO80w/c4ylvkH6w==}
+    peerDependencies:
+      '@capacitor/core': ^7.6.0
 
   '@capacitor/app@7.1.2':
     resolution: {integrity: sha512-d4I/oF/PRu4megL7/IGKYfe5j7yzSON1FRFgq6kH+m5kH6g7V+wyjHRLauCzGNjdRx4S+nWOumINds0qcRBtKg==}
@@ -2184,6 +2192,10 @@ snapshots:
   '@bramus/specificity@2.4.6':
     dependencies:
       css-tree: 3.2.1
+
+  '@capacitor/android@7.6.11(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
 
   '@capacitor/app@7.1.2(@capacitor/core@7.6.11)':
     dependencies:

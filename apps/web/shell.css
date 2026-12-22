@@ -105,6 +105,11 @@ body {
   line-height: 1.7;
 }
 
+.app-download {
+  min-height: var(--space-8);
+  text-decoration: none;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;
