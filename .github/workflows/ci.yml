@@ -52,9 +52,11 @@ jobs:
           short="sha-${GITHUB_SHA::7}"
           echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$image:$short" -t "$image:latest" .
-          # 起不来的镜像不能推：服务器点一下更新就会换上它
-          docker run -d --name smoke -e AUTH_TOKEN="$(openssl rand -hex 24)" -p 3020:3020 "$image:$short"
+          # 起不来的镜像不能推：服务器点一下更新就会换上它。照部署用的那份配置启动
+          mkdir smoke && cp deploy/compose.yml smoke/ && mkdir smoke/data && sudo chown 1000:1000 smoke/data
+          echo "AUTH_TOKEN=$(openssl rand -hex 24)" > smoke/.env
+          docker compose --project-directory smoke -f smoke/compose.yml up -d --pull never
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
-            http://127.0.0.1:3020/api/health || { docker logs smoke; exit 1; }
+            http://127.0.0.1:3020/api/health || { docker compose -f smoke/compose.yml logs; exit 1; }
           docker push "$image:$short"
           docker push "$image:latest"
