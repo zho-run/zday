@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { daySchema } from "./day.ts";
 import { editTimeSchema } from "./edit-time.ts";
 
 /** 推和拉每次最多这么多条。 */
@@ -74,3 +75,23 @@ export type PullResponse = z.infer<typeof pullResponseSchema>;
 /** 实时通道里的消息：只报账本走到哪了，内容照常去拉。 */
 export const ledgerNoticeSchema = z.object({ ledgerId: z.string().min(1), latestSeq: seq });
 export type LedgerNotice = z.infer<typeof ledgerNoticeSchema>;
+
+/** 使用计数一批最多这么多条。 */
+export const USAGE_BATCH_LIMIT = 2000;
+
+/** 设备攒下的使用次数。同一批重发时编号不变，服务器只算一次。 */
+export const usageReportSchema = z.object({
+  batchId: z.string().min(8).max(100),
+  device: z.string().min(1).max(100),
+  counts: z
+    .array(
+      z.object({
+        day: daySchema,
+        part: z.string().min(1).max(64),
+        action: z.string().min(1).max(64),
+        count: z.number().int().min(1).max(100_000),
+      }),
+    )
+    .max(USAGE_BATCH_LIMIT),
+});
+export type UsageReport = z.infer<typeof usageReportSchema>;
