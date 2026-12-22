@@ -233,8 +233,8 @@ test("回执丢了、又接着改了同一条：后改的到得了服务器", as
   expect(texts(await b.list(pebbleTable))).toEqual(["后"]);
 });
 
-test("回执丢了、整理又动了这一行的内容：编辑时刻没变也算新的一批，两边最后一致", async () => {
-  const { a, b } = createTwoDevices();
+test("回执丢了、整理又动了这一行的内容：两边最后一致，没用上的那份在服务器留底", async () => {
+  const { a, b, serverDb } = createTwoDevices();
   const { id } = await a.save(pebbleTable, { text: "原来的" });
   a.onReply(() => {
     a.onReply(null);
@@ -251,6 +251,8 @@ test("回执丢了、整理又动了这一行的内容：编辑时刻没变也�
   await a.sync();
   await b.sync();
   expect(texts(await a.list(pebbleTable))).toEqual(texts(await b.list(pebbleTable)));
+  const kept = serverDb().prepare("SELECT row_json FROM replaced_rows").pluck().all() as string[];
+  expect(kept.map((row) => JSON.parse(row).text)).toEqual(["整理过的"]);
 });
 
 test("回执丢了，重传之前另一个标签页已经读到更后面：不误报账本变短，别处的改动也不漏", async () => {

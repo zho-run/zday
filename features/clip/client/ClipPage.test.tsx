@@ -199,6 +199,13 @@ test("编辑框开着、还没动字，别处改了：跟着变成新内容，�
   expect(await savedTexts()).toEqual(["别处改的"]);
 });
 
+test("点开编辑、一个字没动就保存：不算改过，不会压掉别处还没传来的修改", async () => {
+  const { id, updatedAt } = await openEditor("旧的");
+  await click("保存");
+  await screen.findByRole("button", { name: "编辑" });
+  expect(await listRows(db, clipTable)).toMatchObject([{ id, updatedAt }]);
+});
+
 test("改到一半，别处也改了：把别处的摆出来，我点了保存才盖", async () => {
   const { id } = await openEditor("旧的");
   fireEvent.change(editor(), { target: { value: "我改的" } });
