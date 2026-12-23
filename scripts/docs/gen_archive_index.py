@@ -79,7 +79,7 @@ def collect(root: Path):
     """
     topic_dir = root / TOPIC_DIR
     rows = []
-    for f in sorted(topic_dir.glob("*.md")):
+    for f in sorted(topic_dir.glob("*.md")) if topic_dir.is_dir() else []:
         m = FILENAME_RE.match(f.name)
         if not m:
             continue
@@ -181,8 +181,19 @@ def write_block(path: Path, block: str, title: str, intro: str) -> str:
 
 
 def main(argv):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    # 输出编码防御（ratchet-principles §12）。**stderr 也要设**，且带 errors 兜底
+    # ——原先只有 stdout 一行，失败路径打到 stderr 的字符照样能炸。
+    #
+    # **刻意留在 main() 里，不上移到模块顶部**：`check_roadmap.py` 会 import 本
+    # 模块，顶部执行的话它顺带把那个进程的 stdout 也修好了，于是 check_roadmap
+    # 自己那段防御删掉也不会红——它的守卫测试会变成恒绿（ratchet-principles §14
+    # 「先问这个闸在什么条件下必然绿」）。本模块自己 import 期不输出，留在 main
+    # 里没有损失。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     root = Path(argv[1]) if len(argv) > 1 else Path("docs_local")
     if not (root / TOPIC_DIR).is_dir():
         print(f"[gen_archive_index] skip: {root / TOPIC_DIR} 不存在")

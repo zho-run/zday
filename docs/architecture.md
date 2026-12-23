@@ -26,6 +26,11 @@ apps → registry → features → foundation → core
 
 网页端与服务器互不引用，两边共用的只有 `core/` 和各功能的 `define.ts`。
 
+两条处处通用的写法：
+
+- **时刻**存 UTC（带 `Z`），「哪一天」存 `YYYY-MM-DD`；一天从哪里算到哪里，只看设置里的时区，换算都在 `core/day.ts`。
+- **外面来的数据先用 `zod` 校验再用**：设备传来的、服务器回的、别的网站给的都算。
+
 **标准：删掉一个功能的文件夹和它在 `registry/` 里的行，类型检查、测试、构建照样全过。** `pnpm check:drill` 会在临时副本里把每个功能真的拆一遍，所以 `registry/` 里属于某个功能的行，行尾都要标 `// feature:<编号>`。
 
 拆完再看一眼 `foundation/`：有的小工具只有这一个功能在用（现在 `client/copy-text.ts`、`client/is-choosing-word.ts`、`server/fetch-page-title.ts` 只有随手存用），没人用了就一起删。这一步没有检查会提醒。

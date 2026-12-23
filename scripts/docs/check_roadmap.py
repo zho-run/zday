@@ -19,11 +19,37 @@ notes/ 孤儿 WARN 的索引源是 ROADMAP + backlog + ideas 三份、
 10.0：归档索引表改生成物——ROADMAP-archive.md 的表格区由 gen_archive_index.py
 从 archive/roadmap/*.md 的结构化头重建，本脚本只做逐字比对（archive-index-stale）
 与头字段校验（archive-head / archive-oneliner-size），原 archive-index 判据退役。
+10.2：notes/ 孤儿的索引源在 6.0 的三份之外再收 ideas-archive.md 与 archive/** 全部
+主题页——沉底与归档都是搬家不是删除，被搬走的条目引着的 notes 不该因此变孤儿。
+12.1：ideas.md 的流出机制（Run 仓 2026-09-18 起就地跑、本版回写）——三条 warn 判据
+（ideas-archived-topic / ideas-review-due / ideas-sinkable）汇成 OK 行下的「ideas 该处置」
+清单，外加 ideas-unparsed 格式守卫；notes/ 孤儿索引源再收 standing.md（第四份活文档）。
+13.0：backlog / ideas 两组判据拆进同组件 roadmap_lists.py（缺它报 lists-missing）；backlog
+新增上线验收条目 VA / VY——验收日格式、逾期提醒，OK 行下印按日期排的验收队列。
 """
 import re
 import sys
 from datetime import date
 from pathlib import Path
+
+# 输出编码防御（ratchet-principles §12）。本文件的失败文案里有 ↔ 与 ✗。
+#
+# **触发条件是 stdout 被重定向或走管道，不是「在 GBK 控制台里跑」**：Windows 的
+# 交互式控制台走 WriteConsoleW（PEP 528），编码是 UTF-8、打什么都不炸；一旦重定向
+# 到文件、接管道、或在 CI 里跑，就退回 locale 编码（简中机器上是 cp936），这些字符
+# 编不进去，`print` 抛 UnicodeEncodeError。**所以手跑一次是验不出来的**，而 CI 全中。
+#
+# 症状是**假红**：异常抛在「检查已经跑完、正要打印结论」那一步，退出码变 1，
+# 而 traceback 里看不出跟编码有关——门禁明明全绿却报红。
+#
+# **stderr 也要一起设**：失败路径的诊断信息打在那边，只保 stdout 会在真出问题时崩。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        # 流被换成了非 TextIOWrapper（嵌入环境、pytest 的捕获夹具）。编码退不
+        # 回去也不该让门禁本身挂掉——打不出一个符号，远比门禁自己崩掉轻。
+        pass
 
 # ---- 10.0：归档索引是生成物（rules.md §3.1）----
 # 两个脚本是一组装（meta/install.md）。import 不到时**报 ERROR，不静默跳过**——
@@ -32,6 +58,11 @@ try:
     import gen_archive_index as _gen
 except ImportError:
     _gen = None
+# 13.0：backlog / ideas 两份清单的判据在同组件 roadmap_lists.py，缺它同样报 ERROR。
+try:
+    import roadmap_lists as _lists
+except ImportError:
+    _lists = None
 
 # 单一来源：目录事实归 gen_archive_index（ratchet-principles §4）——归档索引表
 # 由它从页头重建，归档页不再手工挂索引（10.0）。
@@ -39,7 +70,9 @@ except ImportError:
 # 这里只是让报错文案还能打印出目录名。
 ARCHIVE_TOPIC_DIR = _gen.TOPIC_DIR if _gen else "archive/roadmap"
 
-SIZE_CAP = 8000
+# 11.0：全文不设体量线（原 SIZE_CAP = 8000 退役）。全文线实际卡的是「同时能开几个主题」
+# （单主题约 1200 × 5 个 + 前言与总览即撞 8k），而开几个主题是人的决定、不是字数的决定。
+# 单主题写长由下面的分节预算（WARN）提醒——阶段多的长命主题天然会过 1200，所以它只提醒不挡门。
 TOPIC_BUDGET = 1200
 PHASE_LINE_BUDGET = 150
 # 分节预算随**小节内 markdown 链接条数**浮动：前 5 条免费，之后每条 +80
@@ -70,7 +103,11 @@ NO_PHASE_STATES = set(VALID_STATES)
 MAIN_DIRECT = "main-direct"   # main 直做线的约定领取标记（rules.md §8.1）
 REQUIRED_SECTIONS = ["主题总览", "阶段完成定义"]
 MUST_HAVE_SECTION = {"设计中", "排队", "进行中"}  # 这些状态的主题必须开五件套小节
-INDEX_FILES = ("backlog.md", "ideas.md")  # notes/ 孤儿的索引源，与 ROADMAP 正文合并后判定
+INDEX_FILES = ("backlog.md", "ideas.md", "ideas-archive.md", "standing.md")
+# notes/ 孤儿的索引源，与 ROADMAP 正文合并后判定。**ideas-archive 必须在内**：
+# 沉底是搬家不是删除，一条引着 notes 的条目沉下去不该让那份 notes 突然变孤儿。
+# **standing.md 同样在内**（12.1）：长期主题的「信号在哪」常常就是一份 notes 台账
+# （反馈台账、历次读数），它只被 standing 引着是常态，不收就是一条永久误报。
 ACTIVE_DOC_DIRS = ("specs", "plans")  # 孤儿检查范围：活目录只放活的（rules.md §3）
 LINK_SKIP_PREFIXES = ("http://", "https://", "mailto:", "#")
 ARCHIVE_GUIDANCE = (
@@ -78,18 +115,6 @@ ARCHIVE_GUIDANCE = (
     "②跑 gen_archive_index.py 重建索引表、总览表删行 "
     "③spec/plan 搬 archive/{specs,plans}/、链接改归档后路径 ④跑本脚本验残链（rules.md §3）"
 )
-
-# ---- 8.0：backlog 条目协议（rules.md §5.1）----
-BACKLOG_ITEM_CAP = 500          # 单条上限；不设条目数上限、不设全文线
-BACKLOG_STALE_DAYS = 90         # 登记日距今超此天数报 WARN
-BACKLOG_OWNERS = ("@agent", "@decide", "@you")   # 归属标记，判据是「拍板之后谁动手」
-BACKLOG_DATE_RE = re.compile(r"（(\d{4}-\d{2}-\d{2}) 记）")
-BACKLOG_MALFORMED_RE = re.compile(r"^(?:[*+][ \t]|[-*+]\S|@)")
-BACKLOG_HRULE_RE = re.compile(r"^([-*_])\1{2,}[ \t]*$")
-BACKLOG_GROUP_RE = re.compile(r"^[ \t]{0,3}#{2,6}[ \t]")
-BACKLOG_FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~)")   # 围栏内是代码，不参与结构判据
-# 8.3：本项目全局纪律词表（可选），放 backlog.md 同目录，每行一个正则。
-BACKLOG_DISCIPLINE_REL = "backlog-discipline.txt"
 
 TOPIC_TITLE_RE = re.compile(r"^主题[：:]\s*(.+)$")
 PHASE_LINE_RE = re.compile(r"^\s*\d+\.\s*\[([^\]]+)\]")
@@ -206,177 +231,6 @@ def check_links(md_path: Path, report):
             )
 
 
-def split_backlog_items(lines):
-    """按行首 '- ' 切条目，缩进续行归属上一条，空行结束当前条目。
-
-    返回 [(首行号, 条目全文)]。不用 '- [ ]' checkbox 做边界——8.0 起
-    条目不带 checkbox（rules.md §5.1）。
-    """
-    items, cur, start = [], None, 0
-    for i, line in enumerate(lines, 1):
-        if line.startswith("- "):
-            if cur is not None:
-                items.append((start, "\n".join(cur)))
-            cur, start = [line], i
-        elif cur is not None and line[:1] in (" ", "\t") and line.strip():
-            cur.append(line)
-        elif cur is not None:
-            items.append((start, "\n".join(cur)))
-            cur = None
-    if cur is not None:
-        items.append((start, "\n".join(cur)))
-    return items
-
-
-def _body_lines(item):
-    """产出条目的正文行，跳过围栏内的代码——与平铺检查同一套 fence 判据。
-
-    词面检查只该看人写的散文：围栏里放的是命令与配置片段，`pnpm gate` 出现在
-    一条待办的复现命令里是正常的，报它既误伤又误导。
-    """
-    in_fence = False
-    for line in item.split("\n"):
-        if BACKLOG_FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
-            yield line
-
-
-def load_discipline_patterns(root: Path, report):
-    """读本项目的全局纪律词表（`backlog.md` 同目录的 `backlog-discipline.txt`）。
-
-    **文件不存在 = 本项目没配这条判据，整条跳过**，与「`backlog.md` 不存在则整组
-    跳过」同一模式。词表不进库版是刻意的：每个项目的全局纪律各不相同——TimeData
-    是 worktree 固定槽位 + pnpm gate，别的项目八竿子打不着——**库版塞一份词表
-    进去，等于逼每个消费项目去改脚本常量，而改了发行文件就是永久本地偏离，
-    此后年年跟版年年手工合并**（TimeData 2026-08 实况即如此：它那条 8.1 本地
-    判据把 adoption-log 的〔超前〕标记钉了整整一版，整份覆盖就会把它删掉）。
-    配置外置之后，脚本对所有项目逐字节相同，换版直接整份覆盖。
-
-    每行一个正则，`#` 开头是注释、空行跳过。正则编译不了报 ERROR 而不是静默
-    忽略——静默等于这条判据凭空消失，而人还以为它在跑。
-    """
-    p = root / BACKLOG_DISCIPLINE_REL
-    if not p.is_file():
-        return []
-    patterns = []
-    for i, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        try:
-            patterns.append(re.compile(line))
-        except re.error as exc:
-            report("error", "discipline-schema",
-                   f"{BACKLOG_DISCIPLINE_REL}:{i} 不是合法正则（{exc}）——"
-                   f"这一条不会生效，修好或删掉：{line[:40]}")
-    return patterns
-
-
-def check_backlog(root: Path, report, today=None):
-    """backlog.md 的条目协议（8.0，rules.md §5.1）。文件不存在则整组跳过。"""
-    p = root / "backlog.md"
-    if not p.is_file():
-        return
-    today = today or date.today()
-    discipline = load_discipline_patterns(root, report)
-    lines = p.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
-
-    # 平铺：正文不许有 ## 分组。归属靠 @ 标记表达，分组要倒贴换组/维护/机检三笔成本；
-    # 按来源时间分组另有实证有害（本库 2026-07-28 从 8 段时间分组重排成按对象）。
-    # 无例外——backlog 不留台账节（rules.md §5.1）。
-    # 围栏内的行是代码不是 markdown 结构——`## 服务端` 在围栏里是配置片段，
-    # 报「出现分组标题」既误伤又误导。GROUP 判据放宽到缩进 3 空格后（8.0 修订），
-    # 列表内围栏（必须缩进）恰好落进匹配面，这道门是必须的。
-    in_fence = False
-    for i, line in enumerate(lines, 1):
-        if BACKLOG_FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        if BACKLOG_GROUP_RE.match(line):
-            report("error", "backlog-no-group",
-                   f"backlog.md:{i} 出现分组标题「{line.lstrip(' \t#').strip()}」"
-                   f"——backlog 一律平铺，归属靠 @ 标记（rules.md §5.1）")
-        if BACKLOG_MALFORMED_RE.match(line) and not BACKLOG_HRULE_RE.match(line):
-            report("error", "backlog-malformed",
-                   f"backlog.md:{i} 这行像条目但不是合法条目——条目必须以 '- ' "
-                   f"（横线 + 一个空格）开头（rules.md §5.1）：{line[:40]}")
-
-    items = split_backlog_items(lines)
-
-    # 末尾禁挂块（8.1，rules.md §5.1「整份文件只有三部分」）：已关闭的 checklist、
-    # 历史结论、遗留提醒都爱藏在最后一条之后——它们躲得过全部条目判据，因为
-    # split_backlog_items 只认 '- ' 开头的行（Run 2026-08-06 实测：一个「上线前
-    # checklist 已关闭」块就这样躲过了 88 条 ERROR 的整改与 38 项验收）。
-    # 只报第一处，一个块不刷十行。
-    if items:
-        last_start, last_item = items[-1]
-        last_end = last_start + len(last_item.splitlines()) - 1  # 条目占到的末行
-        for i, line in enumerate(lines[last_end:], last_end + 1):
-            if line.strip():
-                report("error", "backlog-trailing-content",
-                       f"backlog.md:{i} 最后一条条目之后还有内容——backlog 只有"
-                       f"「标题 + 引言 + 条目列表」三部分；有价值的按三分法送出去，"
-                       f"没价值的直接删（rules.md §5.1）：{line.strip()[:40]}")
-                break
-
-    for lineno, item in items:
-        head = item.split("\n", 1)[0]
-        owner = head[2:].split(" ", 1)[0]
-        if owner not in BACKLOG_OWNERS:
-            report("error", "backlog-owner",
-                   f"backlog.md:{lineno} 条目缺归属标记——行首 '- ' 后须紧跟 "
-                   f"{' / '.join(BACKLOG_OWNERS)} 之一（rules.md §5.1）：{head[:40]}")
-
-        # 复述全局工程纪律 = 两处漂移：正本在项目根 AGENTS.md，改了那边没人会
-        # 回来改这里，于是 backlog 里躺着一条过期的规矩。backlog 只登记「这一件
-        # 事本身」。**WARN 不挡门**：这是文风治理，误报的代价不该是阻断。
-        # 每条只报第一处命中，一个条目不刷十行（同 backlog-trailing-content）。
-        for line in _body_lines(item):
-            m = next((m for pat in discipline if (m := pat.search(line))), None)
-            if m:
-                report("warn", "backlog-global-discipline",
-                       f"backlog.md:{lineno} 条目复述了全局纪律「{m.group(0)}」"
-                       f"——正本在 AGENTS.md，backlog 只登记这一件事本身"
-                       f"（rules.md §5.1）：{head[:40]}")
-                break
-
-        if len(item) > BACKLOG_ITEM_CAP:
-            report("error", "backlog-item-size",
-                   f"backlog.md:{lineno} 条目 {len(item)} 字符 > {BACKLOG_ITEM_CAP}"
-                   f"——明细外提 notes/ 只留指针，或升格 ROADMAP 主题；"
-                   f"压缩措辞不是合法动作（rules.md §5.1）：{head[:40]}")
-
-        m = BACKLOG_DATE_RE.search(item)
-        if not m:
-            report("error", "backlog-item-date",
-                   f"backlog.md:{lineno} 条目缺登记日「（YYYY-MM-DD 记）」"
-                   f"——路线 A 的 backlog 不入 git，这是唯一的时间锚"
-                   f"（rules.md §5.1）：{head[:40]}")
-            continue
-        try:
-            logged = date.fromisoformat(m.group(1))
-        except ValueError:
-            report("error", "backlog-item-date",
-                   f"backlog.md:{lineno} 登记日不是合法日期：{m.group(1)}")
-            continue
-
-        age = (today - logged).days
-        if age < 0:
-            report("error", "backlog-item-date",
-                   f"backlog.md:{lineno} 登记日 {m.group(1)} 在未来（今天 {today}）"
-                   f"——登记日是问题被发现的日子（rules.md §5.1）：{head[:40]}")
-            continue
-        if age > BACKLOG_STALE_DAYS:
-            report("warn", "backlog-stale",
-                   f"backlog.md:{lineno} 条目已登记 {age} 天（> {BACKLOG_STALE_DAYS}）"
-                   f"——登记日是问题被发现的日子，「还在更新」不等于「在推进」"
-                   f"（rules.md §5.1）：{head[:40]}")
-
-
 def check(root: Path):
     errors, warns, inflight, queued = [], [], [], []
 
@@ -385,12 +239,6 @@ def check(root: Path):
 
     roadmap = root / "ROADMAP.md"
     text = roadmap.read_text(encoding="utf-8")
-
-    # size 门
-    if len(text) > SIZE_CAP:
-        report("error", "size",
-               f"ROADMAP.md {len(text)} 字符 > {SIZE_CAP} —— 只搬家，不改写："
-               f"删句子省字符 = 烧掉一次性教训（rules.md §3.3，分节体量排行与搬家四档见下）")
 
     sections = split_sections(text)
 
@@ -474,7 +322,9 @@ def check(root: Path):
     for t, body in sections:
         cap = _budget_for(t, body)
         if cap and len(body) > cap:
-            report("warn", "budget", f"「{t.split('（')[0]}」{len(body)} 字符 > 预算 {cap}")
+            report("warn", "budget",
+                   f"「{t.split('（')[0]}」{len(body)} 字符 > 预算 {cap} —— 要压就只搬家，不改写"
+                   f"（rules.md §3.3，分节体量排行与搬家四档见下）")
 
     # 总览表 ↔ 正文小节一一对应
     for slug, state in topics.items():
@@ -559,19 +409,35 @@ def check(root: Path):
         p = root / idx_name
         if p.is_file():
             index_text += p.read_text(encoding="utf-8")
+    # **archive/ 同样算索引源**，与 INDEX_FILES 收 ideas-archive 同一条理由：主题归档
+    # 是搬家不是删除，一份被归档主题引着的 notes 不该因为主题从 ROADMAP 移走就变孤儿。
+    # 不收的话每归档一个主题就多一条永久 warn，噪音会淹掉真孤儿——Run 仓 2026-09-19
+    # 两条 orphan 里一条是这种噪音、一条是真沉底的一次性提示词，后者因此被忽略了。
+    archive_root = root / "archive"
+    if archive_root.is_dir():
+        for p in sorted(archive_root.rglob("*.md")):
+            index_text += p.read_text(encoding="utf-8", errors="replace")
     notes_dir = root / "notes"
     for f in sorted(notes_dir.glob("*.md")) if notes_dir.is_dir() else []:
         if f.name not in index_text:
             report("warn", "orphan",
-                   f"notes/{f.name} 未被 ROADMAP / backlog / ideas 任一索引"
+                   f"notes/{f.name} 未被 ROADMAP / backlog / ideas / ideas-archive / standing / archive 任一索引"
                    "——写完就沉底？（三分法，rules.md §5）")
 
     # backlog 条目协议（8.0，rules.md §5.1）；backlog.md 不存在则整组跳过
-    check_backlog(root, report)
+    # ideas 流出机制（12.1，rules.md §3.2）；ideas.md 不存在则整组跳过
+    if _lists is None:
+        report("error", "lists-missing",
+               "同目录缺 roadmap_lists.py —— backlog 与 ideas 的全部判据无法运行。"
+               "三个脚本是一组，按 meta/install.md 一起装")
+        verify, due = [], []
+    else:
+        verify = _lists.check_backlog(root, report)
+        due = _lists.check_ideas(root, report)
 
-    # 撞线 diagnostics：分节体量排行 + 搬家四档
+    # 撞预算 diagnostics：分节体量排行 + 搬家四档（11.0 起挂在分节预算 WARN 上）
     diagnostics = []
-    if len(text) > SIZE_CAP:
+    if any(w.startswith("WARN(budget)") for w in warns):
         diagnostics.append("分节体量（降序，✗ = 超预算）：")
         for n, t, b in sorted(((len(b), t, b) for t, b in sections), reverse=True):
             cap = _budget_for(t, b)
@@ -580,17 +446,17 @@ def check(root: Path):
             diagnostics.append(f"  {n:>5} {mark}  {t.split('（')[0]}  {cap_note}")
         diagnostics.extend(MOVE_LADDER)
 
-    return errors, warns, len(text), len(topics), diagnostics, inflight, queued
+    return errors, warns, len(text), len(topics), diagnostics, inflight, queued, due, verify
 
 
 def main(argv):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    # 输出编码防御已上移到模块顶部（覆盖 stdout + stderr、带 errors 兜底）。
+    # 原先在这里的那两行只保 stdout，且 main 之前的输出不受保护。
     root = Path(argv[1]) if len(argv) > 1 else Path("docs_local")
     if not (root / "ROADMAP.md").is_file():
         print(f"[check_roadmap] skip: {root / 'ROADMAP.md'} 不存在")
         return 0
-    errors, warns, size, n_topics, diagnostics, inflight, queued = check(root)
+    errors, warns, size, n_topics, diagnostics, inflight, queued, due, verify = check(root)
     for msg in errors + warns:
         print(f"[check_roadmap] {msg}")
     for line in diagnostics:
@@ -610,6 +476,20 @@ def main(argv):
             agg.setdefault(slug, []).append(num)
         picks = " · ".join(f"{s}#{','.join(ns)}" for s, ns in agg.items())
         print(f"[check_roadmap] 可捡（{len(queued)} 个 [排队] 阶段）：{picks}")
+    # ideas「该处置」清单（12.1）：与可捡清单同层级，因为它同样是收工时的待办。
+    # 不并进警告堆——孤立 WARN 会被跳过，清单才会被读（rules.md §3.2）。
+    if due:
+        agg = {}
+        for act, what in due:
+            agg.setdefault(act, []).append(what)
+        for act, items in agg.items():
+            print(f"[check_roadmap] ideas 该{act}（{len(items)}）：" + " · ".join(items))
+    # 验收队列（13.0）：一条一行、按可验收日排——它要按日期读，挤成一行就看不出先后。
+    if verify:
+        head, *rows = _lists.format_verify_queue(verify)
+        print(f"[check_roadmap] {head}")
+        for row in rows:
+            print(f"    {row}")
     return 0
 
 
