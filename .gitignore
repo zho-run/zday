@@ -43,6 +43,7 @@ apps/desktop/src-tauri/gen/
 .dispatch/
 .worktrees/
 docs_local/
+.local/
 *.log
 .DS_Store
 Thumbs.db

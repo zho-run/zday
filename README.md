@@ -14,7 +14,7 @@ pnpm dev    # 网页 http://127.0.0.1:5190，服务器 http://127.0.0.1:3020
 pnpm gate   # 全部检查
 ```
 
-服务器配置见 [`.env.example`](.env.example)。
+服务器配置见 [`deploy/.env.example`](deploy/.env.example)。
 
 ## 装到服务器上
 

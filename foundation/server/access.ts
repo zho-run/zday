@@ -10,7 +10,7 @@ export function readAccessToken(env: Record<string, string | undefined>): string
   const token = env.AUTH_TOKEN;
   if (token) {
     if (token.length >= MIN_TOKEN_LENGTH) return token;
-    throw new Error(`AUTH_TOKEN 太短，至少 ${MIN_TOKEN_LENGTH} 位。怎么生成见 .env.example`);
+    throw new Error(`AUTH_TOKEN 太短，至少 ${MIN_TOKEN_LENGTH} 位。怎么生成见 deploy/.env.example`);
   }
   if (env.ALLOW_UNAUTHENTICATED_DEV === "1" && LOOPBACK_HOSTS.includes(env.HOST)) return null;
   throw new Error("没有配 AUTH_TOKEN，不能启动。只听本机的开发可以设 ALLOW_UNAUTHENTICATED_DEV=1");
@@ -21,7 +21,7 @@ export function readAgentToken(env: Record<string, string | undefined>): string 
   const token = env.AGENT_TOKEN;
   if (!token) return null;
   if (token.length < MIN_TOKEN_LENGTH) {
-    throw new Error(`AGENT_TOKEN 太短，至少 ${MIN_TOKEN_LENGTH} 位。怎么生成见 .env.example`);
+    throw new Error(`AGENT_TOKEN 太短，至少 ${MIN_TOKEN_LENGTH} 位。怎么生成见 deploy/.env.example`);
   }
   if (token === env.AUTH_TOKEN) {
     throw new Error("AGENT_TOKEN 不能和 AUTH_TOKEN 一样：外部程序会拿到全部权限");

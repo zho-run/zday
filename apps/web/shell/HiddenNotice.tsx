@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { Day } from "#core/day.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
+import { Problem } from "../settings/Problem.tsx";
 import { showParts } from "./hidden-parts.ts";
-import { Problem } from "./settings/Problem.tsx";
 
 /** 直接打开了藏起来的页面：它没丢，给一个放回来的按钮。 */
 export function HiddenNotice({ ids, today }: { ids: readonly string[]; today: Day }) {

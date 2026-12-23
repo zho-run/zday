@@ -18,6 +18,6 @@
       "suspicious": { "noExplicitAny": "error", "noConsole": "off" }
     }
   },
-  "plugins": ["./scripts/lint/no-inline-style.grit"],
+  "plugins": ["./scripts/check/lint/no-inline-style.grit"],
   "assist": { "actions": { "source": { "organizeImports": "on" } } }
 }

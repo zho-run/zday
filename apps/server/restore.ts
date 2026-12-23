@@ -7,7 +7,7 @@ if (!backupPath) {
   process.exit(1);
 }
 
-const databasePath = process.env.ZDAY_DB ?? "./data/zday.db";
+const databasePath = process.env.ZDAY_DB ?? "./.local/zday.db";
 try {
   const backupFolder = chooseBackupFolder(databasePath, process.env);
   const { savedAs, brokenAs } = await restoreBackup({ databasePath, backupPath, backupFolder });

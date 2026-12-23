@@ -7,9 +7,9 @@ import type { FeatureClient } from "#foundation/client/feature-client.ts";
 import { isChoosingWord } from "#foundation/client/is-choosing-word.ts";
 import { recordUse } from "#foundation/client/record-use.ts";
 import { createRowReader, useLocalDb } from "#foundation/client/rows.ts";
-import { searchPart } from "../shared/shell-parts.ts";
-import { dayLabel, dayPath } from "./day-links.ts";
-import { type HiddenParts, isHidden } from "./hidden-parts.ts";
+import { searchPart } from "../../shared/shell-parts.ts";
+import { dayLabel, dayPath } from "../shell/day-links.ts";
+import { type HiddenParts, isHidden } from "../shell/hidden-parts.ts";
 
 /** 停手这么久才搜。 */
 const PAUSE_MS = 200;

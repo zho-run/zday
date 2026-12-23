@@ -4,7 +4,7 @@ import { useTimeZone } from "#foundation/client/clock.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { useRunningSync, useSyncState } from "#foundation/client/sync/run-sync.ts";
 import { countReplaceable, discardBlocked } from "#foundation/client/sync/sync-once.ts";
-import { describeSync } from "../describe-sync.ts";
+import { describeSync } from "../shell/describe-sync.ts";
 import { Problem } from "./Problem.tsx";
 
 export function SyncCard() {

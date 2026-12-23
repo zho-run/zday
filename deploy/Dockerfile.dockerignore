@@ -16,6 +16,7 @@ data
 
 .claude
 .dispatch
+.local
 .worktrees
 docs_local
 apps/mobile/ios

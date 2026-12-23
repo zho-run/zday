@@ -1,7 +1,7 @@
 // 公用样式要排在最前面，功能自己的样式才盖得住它
 import "./styles/tokens.css";
 import "./styles/components.css";
-import "./shell.css";
+import "./shell/shell.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
@@ -17,9 +17,9 @@ import { shellKind } from "#foundation/client/shell-kind.ts";
 import { RunningSyncContext, startSync } from "#foundation/client/sync/run-sync.ts";
 import { featureClients } from "#registry/client.ts";
 import { featureDefines } from "#registry/define.ts";
-import { CrashScreen } from "./CrashScreen.tsx";
-import { findHotkeyPage, registerHotkeyPage } from "./hotkey-window.tsx";
-import { Shell } from "./Shell.tsx";
+import { CrashScreen } from "./shell/CrashScreen.tsx";
+import { findHotkeyPage, registerHotkeyPage } from "./shell/hotkey-window.tsx";
+import { Shell } from "./shell/Shell.tsx";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("页面缺少 #root");

@@ -1,16 +1,16 @@
 import type { Day } from "#core/day.ts";
 import type { FeatureDefine } from "#core/feature-define.ts";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
-import { BlockBoundary } from "./BlockBoundary.tsx";
-import { type HiddenParts, isHidden } from "./hidden-parts.ts";
-import { AppCard } from "./settings/AppCard.tsx";
-import { ConnectionCard } from "./settings/ConnectionCard.tsx";
-import { DesktopCard } from "./settings/DesktopCard.tsx";
-import { ExportCard } from "./settings/ExportCard.tsx";
-import { FeaturesCard } from "./settings/FeaturesCard.tsx";
-import { ServerCard } from "./settings/ServerCard.tsx";
-import { SyncCard } from "./settings/SyncCard.tsx";
-import { TimeZoneCard } from "./settings/TimeZoneCard.tsx";
+import { AppCard } from "../settings/AppCard.tsx";
+import { ConnectionCard } from "../settings/ConnectionCard.tsx";
+import { DesktopCard } from "../settings/DesktopCard.tsx";
+import { ExportCard } from "../settings/ExportCard.tsx";
+import { FeaturesCard } from "../settings/FeaturesCard.tsx";
+import { ServerCard } from "../settings/ServerCard.tsx";
+import { SyncCard } from "../settings/SyncCard.tsx";
+import { TimeZoneCard } from "../settings/TimeZoneCard.tsx";
+import { BlockBoundary } from "../shell/BlockBoundary.tsx";
+import { type HiddenParts, isHidden } from "../shell/hidden-parts.ts";
 
 interface Props {
   features: readonly FeatureClient[];

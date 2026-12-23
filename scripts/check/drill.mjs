@@ -1,4 +1,5 @@
 // 拆除演练：在临时副本里把每个功能单独删掉，其余部分必须照常通过类型检查、测试和构建。
+// 不带参数拆全部；带功能编号只拆那几个：node scripts/check/drill.mjs clip time
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -18,7 +19,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 const STEPS = ["typecheck", "test", "build"];
 const REGISTRY_FILES = ["registry/define.ts", "registry/client.ts", "registry/server.ts"];
 
-const root = resolve(import.meta.dirname, "..");
+const root = resolve(import.meta.dirname, "../..");
 const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts;
 // 含还没提交的改动，但不含已经删掉的
 const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "-z"], {
@@ -28,9 +29,16 @@ const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "-z"
   .split("\0")
   // migrate 不参加演练：它的职责就是认识每一张表，而且用完即删
   .filter((file) => file !== "" && !file.startsWith("migrate/") && existsSync(join(root, file)));
-const features = readdirSync(join(root, "features"), { withFileTypes: true })
+const allFeatures = readdirSync(join(root, "features"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
+const asked = process.argv.slice(2);
+const unknown = asked.filter((name) => !allFeatures.includes(name));
+if (unknown.length > 0) {
+  console.error(`[拆除演练] 没有这个功能：${unknown.join("、")}`);
+  process.exit(1);
+}
+const features = asked.length > 0 ? asked : allFeatures;
 
 const failed = features.filter((feature) => !survivesWithout(feature));
 if (failed.length > 0) {

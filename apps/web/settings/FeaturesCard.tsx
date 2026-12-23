@@ -3,8 +3,8 @@ import type { Day } from "#core/day.ts";
 import { countablesOf, type FeatureDefine } from "#core/feature-define.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { shellParts } from "../../shared/shell-parts.ts";
-import { dayLabel } from "../day-links.ts";
-import { type HiddenParts, hidePart, showParts } from "../hidden-parts.ts";
+import { dayLabel } from "../shell/day-links.ts";
+import { type HiddenParts, hidePart, showParts } from "../shell/hidden-parts.ts";
 import { Problem } from "./Problem.tsx";
 
 interface Props {

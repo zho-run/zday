@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 // 端口固定：网页认准了 3020，外面设的 PORT（预览工具会设）会让服务器跑到别处，网页一直连不上
 const env = {
   ALLOW_UNAUTHENTICATED_DEV: "1",
-  ZDAY_DB: "./data/dev.db",
+  ZDAY_DB: "./.local/dev.db",
   ...process.env,
   PORT: "3020",
   HOST: "127.0.0.1",

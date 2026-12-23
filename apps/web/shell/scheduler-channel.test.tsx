@@ -12,7 +12,7 @@ import {
 } from "#foundation/client/recovery/scheduler-channel.ts";
 
 const page = new DOMParser().parseFromString(
-  readFileSync(resolve(import.meta.dirname, "index.html"), "utf8"),
+  readFileSync(resolve(import.meta.dirname, "../index.html"), "utf8"),
   "text/html",
 );
 const script = page.getElementById("zday-scheduler-channel");

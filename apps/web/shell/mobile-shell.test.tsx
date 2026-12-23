@@ -7,8 +7,8 @@ import { readConnection, writeConnection } from "#foundation/client/connection.t
 import { watchKeyboard } from "#foundation/client/keyboard.ts";
 import { LocalDb } from "#foundation/client/local-db.ts";
 import { type RunningSync, startSync } from "#foundation/client/sync/run-sync.ts";
+import { ConnectionCard } from "../settings/ConnectionCard.tsx";
 import { describeSync } from "./describe-sync.ts";
-import { ConnectionCard } from "./settings/ConnectionCard.tsx";
 
 const plugins = vi.hoisted(() => ({
   keyboard: {

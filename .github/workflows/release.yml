@@ -147,7 +147,7 @@ jobs:
           pnpm --filter @zday/mobile exec cap add ios
           gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj --no-document
           ruby apps/mobile/scripts/ios/patch-ios.rb
-          node scripts/ios-app-icon.mjs \
+          node scripts/release/ios-app-icon.mjs \
             apps/mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset \
             apps/mobile/ios-assets/AppIcon-1024.png
           pnpm --filter @zday/mobile exec cap sync ios

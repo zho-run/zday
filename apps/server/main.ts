@@ -28,7 +28,7 @@ const token = readAccessToken(process.env);
 if (token === null) console.warn("没有令牌检查，谁都能读写。只许本机开发这样用。");
 const agentToken = readAgentToken(process.env);
 
-const databasePath = process.env.ZDAY_DB ?? "./data/zday.db";
+const databasePath = process.env.ZDAY_DB ?? "./.local/zday.db";
 mkdirSync(dirname(databasePath), { recursive: true });
 const db = openDatabase(databasePath);
 const backups = openBackups({

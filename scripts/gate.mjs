@@ -5,6 +5,7 @@ const STEPS = [
   ["代码规范", "pnpm -s lint"],
   ["样式禁裸值", "pnpm -s lint:css"],
   ["类型检查", "pnpm -s typecheck"],
+  ["根目录", "pnpm -s check:root"],
   ["分层", "pnpm -s check:layers"],
   ["词表", "pnpm -s check:vocabulary"],
   ["立项卡", "pnpm -s check:cards"],

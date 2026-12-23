@@ -2,9 +2,9 @@ import { useState } from "react";
 import type { Day } from "#core/day.ts";
 import { countablesOf, type FeatureDefine } from "#core/feature-define.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
-import { shellParts } from "../shared/shell-parts.ts";
+import { shellParts } from "../../shared/shell-parts.ts";
+import { Problem } from "../settings/Problem.tsx";
 import { type HiddenParts, showParts } from "./hidden-parts.ts";
-import { Problem } from "./settings/Problem.tsx";
 
 /** 点过「知道了」的：「藏的是哪样@哪天藏的」。只记在这台设备上。 */
 const SEEN_KEY = "zday-hidden-seen";

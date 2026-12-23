@@ -11,13 +11,13 @@ import { recordUse } from "#foundation/client/record-use.ts";
 import { useLocalDb } from "#foundation/client/rows.ts";
 import { readSetting } from "#foundation/client/settings.ts";
 import { useSyncState } from "#foundation/client/sync/run-sync.ts";
-import { searchPart } from "../shared/shell-parts.ts";
-import { DayPage } from "./DayPage.tsx";
+import { searchPart } from "../../shared/shell-parts.ts";
+import { DayPage } from "../pages/DayPage.tsx";
+import { SearchPage } from "../pages/SearchPage.tsx";
+import { SettingsPage } from "../pages/SettingsPage.tsx";
 import { describeSync } from "./describe-sync.ts";
 import { HiddenNotice } from "./HiddenNotice.tsx";
 import { type HiddenParts, isHidden } from "./hidden-parts.ts";
-import { SearchPage } from "./SearchPage.tsx";
-import { SettingsPage } from "./SettingsPage.tsx";
 import { useScrollMemory } from "./scroll-memory.ts";
 
 const SETTINGS_PATH = "/settings";

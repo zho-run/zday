@@ -6,12 +6,12 @@ import { copyText } from "#foundation/client/copy-text.ts";
 import type { FeatureClient } from "#foundation/client/feature-client.ts";
 import { recordUse } from "#foundation/client/record-use.ts";
 import { createRowReader, useLocalDb } from "#foundation/client/rows.ts";
-import { describeDay, weekdayName } from "../shared/describe-day.ts";
-import { copyDayPart, searchPart } from "../shared/shell-parts.ts";
-import { BlockBoundary } from "./BlockBoundary.tsx";
-import { dayLabel, dayPath } from "./day-links.ts";
-import { HiddenByReportLine } from "./HiddenByReportLine.tsx";
-import { type HiddenParts, isHidden } from "./hidden-parts.ts";
+import { describeDay, weekdayName } from "../../shared/describe-day.ts";
+import { copyDayPart, searchPart } from "../../shared/shell-parts.ts";
+import { BlockBoundary } from "../shell/BlockBoundary.tsx";
+import { dayLabel, dayPath } from "../shell/day-links.ts";
+import { HiddenByReportLine } from "../shell/HiddenByReportLine.tsx";
+import { type HiddenParts, isHidden } from "../shell/hidden-parts.ts";
 
 const COPIED_SHOWN_MS = 1500;
 /** 手打年份时会先报「0002 年」这种半截日期，早于这天的不理。 */

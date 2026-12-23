@@ -85,7 +85,7 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     exclude: { path: "^apps/web/dist/" },
     tsPreCompilationDeps: true,
-    tsConfig: { fileName: "tsconfig.tests.json" },
+    tsConfig: { fileName: "config/tsconfig.tests.json" },
     enhancedResolveOptions: {
       exportsFields: ["exports"],
       extensions: [".ts", ".tsx", ".mjs", ".js", ".json", ".css"],

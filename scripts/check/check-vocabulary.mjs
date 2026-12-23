@@ -1,6 +1,6 @@
 // 一个东西只有一个名字：旧名不许进来；core 与 foundation 里不许出现任何功能的表名。
 import { readFileSync } from "node:fs";
-import { featureDefines } from "../registry/define.ts";
+import { featureDefines } from "../../registry/define.ts";
 import { findName } from "./find-name.mjs";
 import { finishCheck, listProjectFiles } from "./project-files.mjs";
 

@@ -1,7 +1,7 @@
 // 手机外壳里配错了别处都不会红的几条。只读仓库里的文件，没装安卓环境也能跑。
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import capacitor from "../apps/mobile/capacitor.config.ts";
+import capacitor from "../../apps/mobile/capacitor.config.ts";
 
 const ANDROID = "apps/mobile/android";
 const read = (path) => readFileSync(path, "utf8");
