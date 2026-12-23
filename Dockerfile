@@ -24,7 +24,7 @@ RUN pnpm install --offline --frozen-lockfile --prod --filter zday
 
 # 服务器直接跑 TypeScript，不编译
 FROM node:22-slim
-LABEL org.opencontainers.image.source=https://github.com/HaiouZh/zday
+LABEL org.opencontainers.image.source=https://github.com/zho-run/zday
 WORKDIR /app
 ENV NODE_ENV=production ZDAY_DB=/app/data/zday.db PORT=3020
 COPY --from=deps /app/node_modules ./node_modules

@@ -48,7 +48,7 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          image=ghcr.io/haiouzh/zday
+          image=ghcr.io/zho-run/zday
           short="sha-${GITHUB_SHA::7}"
           echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$image:$short" -t "$image:latest" .

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ServerVersion } from "#core/server-reports.ts";
 
-const REPOSITORY = "HaiouZh/zday";
+const REPOSITORY = "zho-run/zday";
 // 只认整个 ci 都成功的那次：镜像是它里面最后一步推的，取到的提交一定拉得到
 const LATEST_RUN_URL = `https://api.github.com/repos/${REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&status=success&event=push&per_page=1`;
 const KEEP_MS = 600_000;

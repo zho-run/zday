@@ -8,7 +8,7 @@ import { AppCard } from "./AppCard.tsx";
 vi.mock("@capacitor/app", () => ({ App: { getInfo: vi.fn() } }));
 vi.mock("#foundation/client/shell-kind.ts", () => ({ shellKind: vi.fn() }));
 
-const DOWNLOADS = "https://github.com/HaiouZh/zday/releases/download";
+const DOWNLOADS = "https://github.com/zho-run/zday/releases/download";
 const addressOf = (tag: string, name: string) => `${DOWNLOADS}/${tag}/${name}`;
 const release = (tag: string, ...names: string[]) => ({
   tag_name: tag,
@@ -75,10 +75,10 @@ test("只有号更大才提示，不让人把同一版或旧版装一遍", async
 test("不是本仓库的下载地址一律不给", async () => {
   const addresses = [
     "https://github.com/other/zday/releases/download/v26122402/zday.apk",
-    "https://github.com/HaiouZh/zday-fake/releases/download/v26122402/zday.apk",
-    "https://github.com.example.com/HaiouZh/zday/zday.apk",
-    "http://github.com/HaiouZh/zday/releases/download/v26122402/zday.apk",
-    "https://github.com/HaiouZh/zday/../../other/repo/zday.apk",
+    "https://github.com/zho-run/zday-fake/releases/download/v26122402/zday.apk",
+    "https://github.com.example.com/zho-run/zday/zday.apk",
+    "http://github.com/zho-run/zday/releases/download/v26122402/zday.apk",
+    "https://github.com/zho-run/zday/../../other/repo/zday.apk",
     "zday.apk",
   ];
   answer(

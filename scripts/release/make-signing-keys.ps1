@@ -6,7 +6,7 @@ param([string]$Folder = (Join-Path $HOME "zday-signing-keys"))
 $ErrorActionPreference = "Stop"
 # Windows 自带的 PowerShell 往别的程序传字时可能在开头塞看不见的字符，密钥和密码只有英文和数字
 $OutputEncoding = New-Object System.Text.ASCIIEncoding
-$Repository = "HaiouZh/zday"
+$Repository = "zho-run/zday"
 $Root = (Get-Item (Join-Path $PSScriptRoot "..\..")).FullName
 $Config = Join-Path $Root "apps\desktop\src-tauri\tauri.conf.json"
 $Placeholder = "REPLACE_WITH_UPDATER_PUBKEY"
@@ -47,7 +47,7 @@ if (-not (Test-Path $Tauri)) { Stop-Script "还没装 Tauri 命令。在 $Root �
 
 $Folder = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder))
 if (($Folder.TrimEnd("\") + "\").StartsWith($Root.TrimEnd("\") + "\", [System.StringComparison]::OrdinalIgnoreCase)) {
-  Stop-Script "密钥不能放在代码仓库里（仓库是公开的）。换一个仓库外面的文件夹。"
+  Stop-Script "密钥不能放在代码仓库里（推上去就收不回）。换一个仓库外面的文件夹。"
 }
 if ((Test-Path $Folder) -and (Get-ChildItem $Folder -File | Where-Object { $_.Name -eq "signing-passwords.txt" -or $_.Name -match "\.(keystore|jks|key|pub)$" })) {
   Stop-Script "$Folder 里已经有密钥了，不会覆盖。要是这就是以前生成的那一套，留好它，不用再跑。"

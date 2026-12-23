@@ -1,8 +1,8 @@
 /** 手机外壳查有没有新的安装包。只在 shellKind() 是 "android" 或 "ios" 时调。 */
 import { z } from "zod";
 
-const RELEASES = "https://api.github.com/repos/HaiouZh/zday/releases?per_page=30";
-const DOWNLOADS = "https://github.com/HaiouZh/zday/";
+const RELEASES = "https://api.github.com/repos/zho-run/zday/releases?per_page=30";
+const DOWNLOADS = "https://github.com/zho-run/zday/";
 const PACKAGE_SUFFIX = { android: ".apk", ios: ".ipa" };
 
 const releasesSchema = z.array(

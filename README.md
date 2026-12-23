@@ -2,7 +2,7 @@
 
 自用的每日记录：时间、例行、随手存，数据在自己手里。断网能用，联网自动同步。
 
-[TimeData](https://github.com/HaiouZh/TimeData) 的新版，正在搭地基，还不能日常使用。
+[TimeData](https://github.com/zho-run/TimeData) 的新版，正在搭地基，还不能日常使用。
 
 ## 本机运行
 

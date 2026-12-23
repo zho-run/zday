@@ -11,7 +11,7 @@ const release = {
 test("下载地址指到这次发版的安装包，签名不带换行", () => {
   expect(buildUpdaterManifest(release).platforms["windows-x86_64"]).toEqual({
     signature: "dW50cnVzdGVk",
-    url: "https://github.com/HaiouZh/zday/releases/download/v26122301/zday-setup.exe",
+    url: "https://github.com/zho-run/zday/releases/download/v26122301/zday-setup.exe",
   });
 });
 

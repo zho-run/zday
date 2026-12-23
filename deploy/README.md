@@ -1,6 +1,6 @@
 # 部署
 
-镜像由 CI 在每次推 `main` 后打好：`ghcr.io/haiouzh/zday`，标签 `latest` 和 `sha-<短哈希>`。服务器只拉不建。
+镜像由 CI 在每次推 `main` 后打好：`ghcr.io/zho-run/zday`，标签 `latest` 和 `sha-<短哈希>`。服务器只拉不建。
 下面以目录 `/opt/zday`、域名 `zday.example.com` 为例。
 
 ## 第一次装

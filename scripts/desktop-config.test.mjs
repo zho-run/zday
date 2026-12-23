@@ -25,7 +25,7 @@ test("自动更新配错时装机后一直停在旧版，或者更新时能勾�
   expect(config.bundle.createUpdaterArtifacts).toBe(true);
   expect(updater.windows.installMode).toBe("passive");
   expect(updater.endpoints).toEqual([
-    "https://github.com/HaiouZh/zday/releases/download/desktop-latest/latest.json",
+    "https://github.com/zho-run/zday/releases/download/desktop-latest/latest.json",
   ]);
   expect(updater.pubkey).toBeTruthy();
 });

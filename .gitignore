@@ -3,7 +3,7 @@ dist/
 *.tsbuildinfo
 coverage/
 
-# 数据与密钥：仓库公开，一律不进
+# 数据与密钥：仓库以后可能公开，一律不进
 data/
 *.db
 *.db-*

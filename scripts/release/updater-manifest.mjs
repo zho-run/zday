@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 /** 发布时要把安装包改成这个名字再传。 */
 export const INSTALLER_NAME = "zday-setup.exe";
-const REPOSITORY = "HaiouZh/zday";
+const REPOSITORY = "zho-run/zday";
 
 /** 缺一样就抛：拼出一份看着正常的文件，要等用户点更新时才发现装不上。 */
 export function buildUpdaterManifest({ version, tag, signature, pubDate }) {

@@ -46,7 +46,7 @@
   "plugins": {
     "updater": {
       "pubkey": "REPLACE_WITH_UPDATER_PUBKEY",
-      "endpoints": ["https://github.com/HaiouZh/zday/releases/download/desktop-latest/latest.json"],
+      "endpoints": ["https://github.com/zho-run/zday/releases/download/desktop-latest/latest.json"],
       "windows": { "installMode": "passive" }
     }
   },

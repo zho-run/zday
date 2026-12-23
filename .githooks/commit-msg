@@ -1,0 +1,18 @@
+#!/bin/sh
+# 提交里不带真实邮箱，也不带 AI 署名：推上去就收不回。
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  ident=$(git var "$who") || exit 1
+  case "$ident" in
+    *"@users.noreply.github.com>"*) ;;
+    *)
+      echo "提交邮箱不是 GitHub 匿名邮箱，不能提交：$ident" >&2
+      echo "看看是谁设的：git config --show-origin user.email" >&2
+      exit 1
+      ;;
+  esac
+done
+ai='(claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|opencode|devin)'
+if grep -v '^#' "$1" | grep -qiE "^co-authored-by:.*$ai|generated (with|by) \[?$ai"; then
+  echo "提交信息里有 AI 署名，删掉那一行再提交。" >&2
+  exit 1
+fi
