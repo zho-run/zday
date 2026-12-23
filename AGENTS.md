@@ -6,7 +6,7 @@
 
 - [`docs/architecture.md`](docs/architecture.md)：分层、词表、护栏，以及从旧版搬来了什么。
 - [`docs/decisions.md`](docs/decisions.md)：定过的大事和理由。想推翻哪条先问用户。
-- `docs_local/ROADMAP.md`：正在做什么、下一步做什么。**只在本机，不进 Git**（里面有使用数据，仓库以后可能公开）。
+- `docs_local/ROADMAP.md`：正在做什么、下一步做什么。**只在本机，不进 Git**（里面有使用数据，仓库是公开的）。
 
 ## 定位
 
